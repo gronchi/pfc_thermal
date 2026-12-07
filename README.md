@@ -4,9 +4,11 @@ Model transient heating and cooling of plasma-facing components in Python, from 
 
 ## Install
 
-From the repository root, using Python 3.9 or newer:
+Clone the repository and install with Python 3.9 or newer:
 
 ```sh
+git clone https://github.com/gronchi/pfc_thermal.git
+cd pfc_thermal
 python -m pip install -e .
 ```
 

@@ -3,11 +3,13 @@ Installation and first run
 
 The distribution name is ``pfc-thermal``. Its Python import is ``pfc_thermal``.
 
-From the repository root, install the package into your Python environment
-(Python 3.9 or newer).
+Clone the repository and install the package into your Python environment
+(Python 3.9 or newer):
 
 .. code-block:: console
 
+   git clone https://github.com/gronchi/pfc_thermal.git
+   cd pfc_thermal
    python -m pip install -e .
 
 Optional extras
