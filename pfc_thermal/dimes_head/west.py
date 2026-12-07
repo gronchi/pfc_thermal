@@ -309,7 +309,9 @@ def west_shot_load(geometry, snapshot, field_polarity=1, toroidal_sign=1):
     if (not np.isfinite(q_parallel) or q_parallel < 0 or saved_field.shape != (3,)
             or not np.all(np.isfinite(saved_field)) or np.linalg.norm(saved_field) == 0):
         raise ValueError("Invalid saved heat flux or field direction")
-    assumed_field = saved_field.copy() * field_polarity
+    from ..tools import normalize_downward_bfield
+    downward_field = normalize_downward_bfield(saved_field)[0] if saved_field[2] != 0.0 else saved_field.copy()
+    assumed_field = downward_field * field_polarity
     assumed_field[1] *= toroidal_sign
     calculation_field = geometry.physical_to_world(assumed_field)
     incoming = calculation_field / np.linalg.norm(calculation_field)
@@ -580,7 +582,8 @@ def prepare_west_shot_load(raw, geometry, dt=0.01):
         if np.any(heated & ((time < field_time[0]) | (time > field_time[-1]))):
             raise ValueError("Positive measured heating outside EFIT coverage; field extrapolation is forbidden")
         field = np.column_stack([np.interp(time, field_time, magnetic[:, j]) for j in range(3)])
-        world = geometry.physical_to_world(field)
+        downward_sign = np.where(field[:, 2] > 0.0, -1.0, 1.0)[:, None]
+        world = geometry.physical_to_world(downward_sign * field)
         projection = np.maximum(0.0, -(world @ geometry.top_normal) / np.linalg.norm(world, axis=1))
         means = [bin_average(time, y, edges) for y in (q, q * projection)]
         missing = ~np.isfinite(means[0])

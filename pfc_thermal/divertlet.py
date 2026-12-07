@@ -79,9 +79,10 @@ class DivertletCavity:
             raise ValueError("Sticking coefficient must lie in [0, 1]")
 
         self.volume_m3 = self.target_area_m2 * self.recess_depth_m
-        # Clausing factor for transmission through short aperture duct
-        aspect = self.recess_depth_m / np.maximum(np.sqrt(self.aperture_area_m2), 1e-4)
-        self.clausing_factor = float(1.0 / (1.0 + 0.5 * aspect))
+        # Dushman Clausing factor for molecular transmission through a circular duct:
+        # W = 1 / (1 + 0.75 * L / D_eq), matching the exact Knudsen limit 4*D/(3*L).
+        d_eq = max(2.0 * np.sqrt(self.aperture_area_m2 / np.pi), 1e-4)
+        self.clausing_factor = float(1.0 / (1.0 + 0.75 * self.recess_depth_m / d_eq))
 
     def reset(self):
         """Start an independent exposure with an empty cavity."""

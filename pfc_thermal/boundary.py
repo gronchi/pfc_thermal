@@ -77,6 +77,10 @@ class GapClosureModel:
         """
         Effective side contact conductance via smooth Fermi-Dirac asperity contact:
         h_eff = h_closed / (1 + exp(gap / roughness))
+
+        Zero nominal clearance (``gap_radial == 0``) is the 50% asperity-engagement
+        midpoint (``h_eff = 0.5 * h_contact_closed``); reaching 95% of ``h_closed``
+        requires roughly ``3 * roughness_scale`` of compressive interference.
         """
         if not self.enabled:
             return 0.0

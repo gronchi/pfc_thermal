@@ -7,11 +7,11 @@ import numpy as np
 
 
 def normalize_downward_bfield(b_r_phi_z: Sequence[float]) -> Tuple[np.ndarray, np.ndarray]:
-    """Return ``(B_down, incoming_unit)`` with downward vertical component ``BZ < 0``.
+    """Return ``(B_down, incoming_unit)`` along the downward direction of the field line.
 
-    Preserves the physical toroidal field sign ``Bphi`` while flipping ``(BR, BZ)``
-    when ``BZ > 0`` (such as EFIT outer divertor legs with ``Ip > 0, Bt < 0``) so
-    field-aligned heat flows downward into the target along ``+B_down``.
+    When ``BZ > 0`` the entire 3-vector is negated (``-sign(BZ) * B``) so that
+    heat travels downward into the horizontal target (``BZ < 0``) along the same
+    magnetic field line without altering field helicity.
     """
     raw_b = np.asarray(b_r_phi_z, dtype=float)
     if raw_b.shape != (3,) or not np.all(np.isfinite(raw_b)):
@@ -19,10 +19,8 @@ def normalize_downward_bfield(b_r_phi_z: Sequence[float]) -> Tuple[np.ndarray, n
     norm = float(np.linalg.norm(raw_b))
     if norm == 0.0 or raw_b[2] == 0.0:
         raise ValueError("Magnetic field must be nonzero with nonzero vertical component BZ")
-    b_down = raw_b.copy()
-    if b_down[2] > 0.0:
-        b_down[0] = -b_down[0]
-        b_down[2] = -b_down[2]
+    sign = -1.0 if raw_b[2] > 0.0 else 1.0
+    b_down = sign * raw_b
     incoming = b_down / norm
     return b_down, incoming
 

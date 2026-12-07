@@ -195,9 +195,18 @@ class EFITFetcher:
         val_dpsi_dZ = interp_dpsi_dZ(pts)
         val_dpsi_dR = interp_dpsi_dR(pts)
 
-        # Poloidal field components: B_R = -(1/R)*dpsi/dZ, B_Z = (1/R)*dpsi/dR
-        br = -val_dpsi_dZ / r_arr
-        bz = val_dpsi_dR / r_arr
+        # Poloidal field components in right-handed (R, phi, Z):
+        # By Ampere's law, Ip > 0 (+phi) gives B_Z < 0 on the outboard side (R > R_mag),
+        # which requires psi_phys to decrease from axis (SSIMAG) to boundary (SSIBRY).
+        # Multiplying by -sign(Ip) * sign(SSIBRY - SSIMAG) makes (BR, BZ) COCOS-invariant.
+        poloidal_sign = 1.0
+        if len(self.cpasma) > t_idx and len(self.ssibry) > t_idx and len(self.ssimag) > t_idx:
+            ip = float(self.cpasma[t_idx])
+            dpsi_sep = float(self.ssibry[t_idx]) - float(self.ssimag[t_idx])
+            if np.isfinite(ip) and ip != 0.0 and np.isfinite(dpsi_sep) and dpsi_sep != 0.0:
+                poloidal_sign = float(-np.sign(ip) * np.sign(dpsi_sep))
+        br = poloidal_sign * (-val_dpsi_dZ / r_arr)
+        bz = poloidal_sign * (val_dpsi_dR / r_arr)
 
         # Toroidal field from the boundary F(psi): exact for the vacuum field in the SOL.
         bt = self.edge_f(t_idx) / r_arr

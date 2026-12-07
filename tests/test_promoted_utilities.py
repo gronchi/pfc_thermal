@@ -12,13 +12,12 @@ from pfc_thermal.dimes_head.pyvista import compute_flux_clim
 from pfc_thermal.visualization import plot_multi_part_history
 
 
-def test_normalize_downward_bfield_flips_positive_bz_preserves_bt():
+def test_normalize_downward_bfield_reverses_along_field_line():
     b_raw = np.array([-0.04, -2.40, 0.075])
     b_down, incoming = normalize_downward_bfield(b_raw)
     assert b_down[2] < 0.0
-    assert b_down[1] == pytest.approx(-2.40)
-    assert b_down[0] == pytest.approx(0.04)
-    np.testing.assert_allclose(incoming, b_down / np.linalg.norm(b_down))
+    np.testing.assert_allclose(b_down, -b_raw)
+    np.testing.assert_allclose(incoming, -b_raw / np.linalg.norm(b_raw))
     # Already downward vector stays unchanged.
     b_down2, incoming2 = normalize_downward_bfield(b_down)
     np.testing.assert_allclose(b_down2, b_down)
@@ -485,3 +484,75 @@ def test_gmsh_occ_cad_fallback_dimes_and_west(tmp_path, monkeypatch):
     west_assy = build_west_cad(tmp_path / "west_gmsh.step", WestSampleGeometry())
     assert set(west_assy.parts) == {"outer_head", "center_head", "square_sample", "button"}
     assert all(p.volume_mm3 > 0 for p in west_assy.parts.values())
+
+
+def test_efit_calculate_bfield_poloidal_sign_from_ip_and_psi():
+    from pfc_thermal.diiid.diagnostics.efit import EFITFetcher
+
+    R = np.linspace(1.0, 2.0, 21)
+    Z = np.linspace(-1.5, 0.5, 21)
+    RR, ZZ = np.meshgrid(R, Z)
+    # Quadratic flux centered at (R0=1.5, Z0=-0.5): psi increases outward from axis
+    psi_inc = (RR - 1.5) ** 2 + (ZZ + 0.5) ** 2
+
+    for ip_sign in (+1.0, -1.0):
+        for psi_sign in (+1.0, -1.0):
+            ef = EFITFetcher(shot=999999, server="mock")
+            ef.gtime = np.array([1000.0])
+            ef.R, ef.Z = R, Z
+            ef.psirz = (psi_sign * psi_inc)[None, :, :]
+            ef.ssimag = np.array([0.0])
+            ef.ssibry = np.array([psi_sign * 0.25])
+            ef.cpasma = np.array([ip_sign * 1.0e6])
+            ef.fpol = np.array([[3.4]])
+            ef.bcentr = np.array([2.0])
+            ef._loaded = True
+            # At outboard side (R = 1.7 > R0 = 1.5), Ampere's law requires sign(BZ) = -sign(Ip)
+            b = ef.calculate_bfield(1.7, -0.5, 1000.0)
+            assert np.sign(b["BZ"]) == -ip_sign
+
+
+def test_liquid_li_and_sn_viscosity_correlations():
+    from pfc_thermal.materials_liquid import Lithium, Tin
+
+    assert Lithium.viscosity(500.0) == pytest.approx(5.309e-4, rel=1e-2)
+    assert Lithium.viscosity(700.0) == pytest.approx(3.625e-4, rel=1e-2)
+    assert Lithium.viscosity(1000.0) == pytest.approx(2.548e-4, rel=1e-2)
+
+    assert Tin.viscosity(600.0) == pytest.approx(1.460e-3, rel=1e-2)
+    assert Tin.viscosity(700.0) == pytest.approx(1.209e-3, rel=1e-2)
+    assert Tin.viscosity(1000.0) == pytest.approx(8.618e-4, rel=1e-2)
+
+
+def test_dimes_visible_honors_ramp_sign():
+    from pfc_thermal.dimes_head import DiMESHeadGeometry
+
+    alpha_deg = 2.0
+    a = np.radians(alpha_deg)
+    direction = np.array([0.0, np.cos(a), -np.sin(a)])
+    ys = np.linspace(-0.005, 0.045, 501)
+    xs = np.zeros_like(ys)
+    zs = np.zeros_like(ys)
+
+    for ramp_sign in (+1, -1):
+        g = DiMESHeadGeometry(tilt_deg=15.0, ramp_sign=ramp_sign)
+        vis_alpha = g.visible(xs, ys, zs, alpha_deg)
+        vis_ray = g.visible_along(xs, ys, zs, direction)
+        np.testing.assert_array_equal(vis_alpha, vis_ray)
+
+    # Shadow end must differ between ramp_sign=+1 and ramp_sign=-1.
+    g_pos = DiMESHeadGeometry(tilt_deg=15.0, ramp_sign=+1)
+    g_neg = DiMESHeadGeometry(tilt_deg=15.0, ramp_sign=-1)
+    end_pos = ys[~g_pos.visible(xs, ys, zs, alpha_deg)].max()
+    end_neg = ys[~g_neg.visible(xs, ys, zs, alpha_deg)].max()
+    assert end_pos - end_neg > 0.002
+
+
+def test_divertlet_dushman_clausing_factor():
+    from pfc_thermal.divertlet import DivertletCavity
+
+    D = 0.02
+    A = np.pi * (D / 2.0) ** 2
+    L = 0.04  # L/D = 2
+    cav = DivertletCavity(target_area_m2=A, recess_depth_m=L, aperture_area_m2=A)
+    assert cav.clausing_factor == pytest.approx(1.0 / (1.0 + 0.75 * (L / D)), rel=1e-12)

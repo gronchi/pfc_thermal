@@ -147,10 +147,17 @@ class DiMESHeadGeometry:
         lo, hi = self.sample_y-half_chord, np.minimum(y, self.sample_y+half_chord)
         valid = (np.abs(dx) < self.sample_diameter/2) & (lo <= hi)
         slope = np.tan(np.radians(self.tilt_deg))
-        junction = self.sample_y-self.sample_diameter/2 + (self.protrusion/slope if slope else 0.)
+        if slope:
+            junction = self.sample_y + self.ramp_sign * (self.protrusion / slope - self.sample_diameter / 2)
+        else:
+            junction = self.sample_y - self.ramp_sign * self.sample_diameter / 2
         blocked = z < -1e-12
         for yy in (lo, hi, np.clip(junction, lo, np.maximum(lo, hi))):
-            obstruction = np.clip((yy-self.sample_y+self.sample_diameter/2)*slope, 0, self.protrusion)
+            obstruction = np.clip(
+                (self.ramp_sign * (yy - self.sample_y) + self.sample_diameter / 2) * slope,
+                0.0,
+                self.protrusion,
+            )
             ray_height = z+(y-yy)*np.tan(np.radians(alpha_deg))
             blocked = blocked | (valid & (obstruction > ray_height+1e-12))
         return ~blocked

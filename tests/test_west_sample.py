@@ -89,21 +89,24 @@ def test_shot_207739_load_projects_once_onto_tilted_head():
     assert snapshot["load"]["source_probes"] == "S-6+S-7"
     assert not snapshot["load"]["extrapolated"]
     assert load["q_parallel_W_m2"] == pytest.approx(59.22328318361029e6)
-    assert shot_load(replace(g, head_tilt_deg=0), reference_snapshot())["q_perp_W_m2"] == 0.
-    flat = shot_load(replace(g, head_tilt_deg=0), reference_snapshot(), field_polarity=-1)
+    # Default load is normalized downward along the field line (incoming_z < 0).
+    assert load["incoming_direction"][2] < 0
+    flat = shot_load(replace(g, head_tilt_deg=0), reference_snapshot())
     assert flat["q_perp_W_m2"] == pytest.approx(load["q_parallel_W_m2"]*np.sin(np.radians(load["source_grazing_angle_deg"])))
     # Independent projection using the measured toroidal and vertical components.
     expected = load["q_parallel_W_m2"]*(.9997431756169882*np.sin(np.radians(5))+.019552714443303414*np.cos(np.radians(5)))
-    forward = shot_load(replace(g, head_tilt_deg=5), reference_snapshot(), field_polarity=-1)
+    # With default head_tilt_deg = -5, downward flow along +x is shadowed (q_perp = 0);
+    # flipping head tilt to +5 or toroidal_sign to -1 faces the downward flow directly.
+    assert load["q_perp_W_m2"] == 0.
+    forward = shot_load(replace(g, head_tilt_deg=5), reference_snapshot())
     assert forward["q_perp_W_m2"] == pytest.approx(expected)
     assert 6.1 < forward["effective_incidence_deg"] < 6.2
-    assert load["q_perp_W_m2"] == pytest.approx(4.006754100029881e6)
-    assert load["signed_incidence_deg"] == pytest.approx(3.8793119940466405)
-    stored = shot_load(g, reference_snapshot(), field_polarity=-1)
-    assert stored["q_perp_W_m2"] == 0.
-    np.testing.assert_allclose(load["magnetic_direction"], -np.array(stored["magnetic_direction"]))
-    np.testing.assert_allclose(load["incoming_direction"], -np.array(stored["incoming_direction"]))
-    assert load["snapshot"]["field"] == stored["snapshot"]["field"]
+    reversed_tor = shot_load(g, reference_snapshot(), toroidal_sign=-1)
+    assert reversed_tor["q_perp_W_m2"] == pytest.approx(expected)
+    flipped = shot_load(g, reference_snapshot(), field_polarity=-1)
+    np.testing.assert_allclose(load["magnetic_direction"], -np.array(flipped["magnetic_direction"]))
+    np.testing.assert_allclose(load["incoming_direction"], -np.array(flipped["incoming_direction"]))
+    assert load["snapshot"]["field"] == flipped["snapshot"]["field"]
 
 
 def test_photo_axes_round_edges_and_upper_rim_floor_datum():
@@ -133,8 +136,8 @@ def test_strike_line_is_straight_at_constant_radial_y():
     from pfc_thermal.dimes_head.west import west_shot_load as shot_load
     g = WestSampleGeometry()
     load = shot_load(g, reference_snapshot())
-    assert load["magnetic_direction"][0] < 0
-    assert load["incoming_direction"][0] < 0
+    assert load["magnetic_direction"][2] < 0
+    assert load["incoming_direction"][2] < 0
     offset = load["strike_radial_offset_mm"]
     assert offset == pytest.approx(-16.019521713256824)
     segments = strike_segments(g, offset)
@@ -155,15 +158,15 @@ def test_rounded_rim_flux_is_projected_with_local_normals():
     from pfc_thermal.dimes_head.west import west_shot_load as shot_load
     from pfc_thermal.dimes_head.west import attach_west_flux as attach_flux
     g = WestSampleGeometry(outer_edge_radius_mm=1.5)
-    load = shot_load(g, reference_snapshot())
+    load = shot_load(g, reference_snapshot(), toroidal_sign=-1)
     meshes = surface_meshes(g)
     unmasked = meshes["outer_upper_fillet"].compute_normals(cell_normals=True, point_normals=False,
                                                             consistent_normals=False)
     unmasked_max = np.max(load["q_parallel_W_m2"]*np.maximum(
         -unmasked.cell_data["Normals"]@np.asarray(load["incoming_direction"]), 0.))/1e6
     maximum = attach_flux(g, meshes, load["q_perp_W_m2"], load)
-    assert meshes["sample_top"]["q_perp_MW_m2"].max() == pytest.approx(4.006754100029881)
-    assert meshes["unidentified_round_feature"]["q_perp_MW_m2"].max() == pytest.approx(4.006754100029881)
+    assert meshes["sample_top"]["q_perp_MW_m2"].max() == pytest.approx(load["q_perp_W_m2"] / 1e6)
+    assert meshes["unidentified_round_feature"]["q_perp_MW_m2"].max() == pytest.approx(load["q_perp_W_m2"] / 1e6)
     assert meshes["unidentified_round_feature"].field_data["material_name"][0] == "pure tungsten"
     rim = meshes["outer_upper_fillet"]["q_perp_MW_m2"]
     assert rim.min() == 0.
@@ -207,9 +210,8 @@ def test_flow_tracks_calculation_field_and_never_uses_cached_flow():
     for load in (reversed_load, original_load):
         field = np.array(load["assumed_load_magnetic_direction"])
         np.testing.assert_allclose(load["incoming_direction"], field/np.linalg.norm(field))
-    assert original_load["incoming_direction"][2] > 0  # no forced downward direction
+    assert original_load["incoming_direction"][2] < 0  # normalized downward along field line
     np.testing.assert_allclose(original_load["magnetic_direction"], -np.array(reversed_load["magnetic_direction"]))
-    assert original_load["magnetic_direction"][0] < 0
     snapshot = reference_snapshot()
     snapshot["field"]["incoming_direction"] = [100., 0., 0.]  # legacy derived field must be ignored
     recalculated = west_shot_load(g, snapshot, field_polarity=-1)

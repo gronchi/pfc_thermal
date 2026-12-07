@@ -132,9 +132,9 @@ def _li_surface_tension(T):
     return np.maximum(0.398 - 1.0e-4 * (T - 453.69), 0.05)
 
 def _li_viscosity(T):
-    """Liquid Lithium dynamic viscosity [Pa*s]."""
+    """Liquid Lithium dynamic viscosity [Pa*s] (Davison 1968 / Ohse 1985, 454--1600 K)."""
     T = np.maximum(T, 453.69)
-    return 6.0e-4 * np.exp(np.clip(500.0 / T, 0.0, 10.0))
+    return np.exp(-4.164 - 0.6374 * np.log(T) + 292.1 / T)
 
 
 Lithium = LiquidMetal(
@@ -201,9 +201,9 @@ def _sn_surface_tension(T):
     return np.maximum(0.544 - 7.0e-5 * (T - 505.08), 0.1)
 
 def _sn_viscosity(T):
-    """Liquid Tin dynamic viscosity [Pa*s]."""
+    """Liquid Tin dynamic viscosity [Pa*s] (Assael et al., JPCRD 39, 033105, 2010)."""
     T = np.maximum(T, 505.08)
-    return 1.8e-3 * np.exp(np.clip(750.0 / T, 0.0, 10.0))
+    return 1.0e-3 * 10.0 ** (-0.408 + 343.4 / T)
 
 
 Tin = LiquidMetal(
