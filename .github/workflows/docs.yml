@@ -34,8 +34,9 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e ".[docs]"
 
-      - name: Build Sphinx HTML documentation
+      - name: Generate web schematics and build Sphinx HTML documentation
         run: |
+          python docs/make_figures.py --png-dir docs/source/_generated
           python -m sphinx -M html docs/source docs/build -W
           touch docs/build/html/.nojekyll
 

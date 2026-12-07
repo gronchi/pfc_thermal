@@ -130,3 +130,36 @@ For the single-button solver, ``pfc_thermal.dimes_head.pyvista`` provides
 ``render_head_heat_flux``, ``render_head_temperature`` and
 ``head_temperature_grid``. The grid exports the solved cell temperatures
 to VTU. Install ``.[render]`` for PyVista or ``.[render-web]`` for HTML.
+
+
+Machine-agnostic tools
+----------------------
+
+.. autofunction:: pfc_thermal.tools.eich.fit_eich_decay_length
+
+.. autofunction:: pfc_thermal.tools.eich.reconstruct_eich_profile
+
+.. autofunction:: pfc_thermal.tools.signals.normalize_downward_bfield
+
+.. autofunction:: pfc_thermal.tools.signals.piecewise_linear_bin_average
+
+.. autoclass:: pfc_thermal.tools.signals.BinnedFlux
+
+WEST and axisymmetric solvers
+-----------------------------
+
+.. autoclass:: pfc_thermal.dimes_head.west.WestSampleGeometry
+
+.. autoclass:: pfc_thermal.dimes_head.axisymmetric.SteppedButtonSolver
+   :members: solve
+
+Plotting helpers
+----------------
+
+.. autofunction:: pfc_thermal.visualization.plot_sample_schematic
+
+.. autofunction:: pfc_thermal.visualization.plot_sample_history
+
+.. autofunction:: pfc_thermal.visualization.plot_evaporation_history
+
+.. autofunction:: pfc_thermal.visualization.plot_surface_flux_overview

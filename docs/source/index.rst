@@ -1,28 +1,43 @@
 PFC Thermal
 ===========
 
-Model the temperature of a divertor sample during plasma exposure and cooldown.
-Use the local 1D solver for a depth history, the 3D finite-volume solver for
-spatially varying loads and side contact, or the coupled button model when the
-graphite holder temperature is also an unknown.
+Transient thermal modeling for tokamak plasma-facing components (PFCs) in
+Python — from a 1D depth column and 3D structured finite-volume tiles to
+coupled multi-button DiMES heads, adaptive CadQuery/Gmsh tetrahedral finite
+elements, and liquid-metal CPS targets with evaporation and vapor shielding.
 
-The :doc:`quickstart` runs a synthetic tungsten exposure. The
-:download:`thermal model and user guide (PDF) <../manual.pdf>` gives the
-governing equations, numerical methods and verification cases.
+.. figure:: ../figures/synthetic_7button_flux.png
+   :width: 88%
+   :align: center
+
+   Illustrative 3D PyVista perpendicular heat-flux map for a seven-button DiMES
+   head under a synthetic Eich SOL load.
+
+Start with the :doc:`quickstart`, explore the :doc:`examples`, or download the
+complete :download:`thermal model and user guide (PDF) <../manual.pdf>`.
 
 .. toctree::
    :maxdepth: 2
    :caption: Getting started
 
    quickstart
+   examples
 
 .. toctree::
    :maxdepth: 2
-   :caption: User guide
+   :caption: Physics and solvers
 
    model
+   coupled_head
+   cad_fem
+   liquid_metal
+
+.. toctree::
+   :maxdepth: 2
+   :caption: Diagnostics and visualization
+
    shot_data
-   examples
+   visualization
 
 .. toctree::
    :maxdepth: 2

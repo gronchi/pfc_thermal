@@ -21,19 +21,26 @@ from pfc_thermal.dimes_head.section import plot_button_section
 OUT = Path(__file__).resolve().parent / "figures"
 INK, TEAL, ORANGE, GRAY = "#17324d", "#087f8c", "#cf6827", "#657580"
 PALE, HOLDER = "#e6f1f4", "#e0e4e7"
-# Use the same Roman faces as the manual's lmodern package.
-for style in ("regular", "bold", "italic", "bolditalic"):
-    font = subprocess.check_output(
-        ["kpsewhich", f"lmroman10-{style}.otf"], text=True
-    ).strip()
-    font_manager.fontManager.addfont(font)
+# Use the same Roman faces as the manual's lmodern package when TeX is installed.
+try:
+    for style in ("regular", "bold", "italic", "bolditalic"):
+        font = subprocess.check_output(
+            ["kpsewhich", f"lmroman10-{style}.otf"], text=True
+        ).strip()
+        if font:
+            font_manager.fontManager.addfont(font)
+    _FONT_FAMILY = "Latin Modern Roman"
+except (FileNotFoundError, subprocess.CalledProcessError):
+    _FONT_FAMILY = "DejaVu Serif"
+
 plt.rcParams.update({
-    "font.family": "Latin Modern Roman", "font.size": 11,
+    "font.family": _FONT_FAMILY, "font.size": 11,
     "mathtext.fontset": "cm",
     "text.color": INK, "axes.labelcolor": INK,
     "svg.fonttype": "path", "pdf.fonttype": 3,
     "savefig.facecolor": "white",
 })
+PNG_DIR = None
 
 
 def arrow(ax, start, end, color=INK, both=False, **kwargs):
@@ -56,9 +63,13 @@ def panel(ax, title, limits):
 
 
 def save(fig, stem):
-    OUT.mkdir(exist_ok=True)
-    fig.savefig(OUT / f"{stem}.pdf", bbox_inches="tight",
-                metadata={"Creator": "DiMES docs/make_figures.py"})
+    if PNG_DIR is not None:
+        PNG_DIR.mkdir(parents=True, exist_ok=True)
+        fig.savefig(PNG_DIR / f"{stem}.png", bbox_inches="tight", dpi=180)
+    else:
+        OUT.mkdir(exist_ok=True)
+        fig.savefig(OUT / f"{stem}.pdf", bbox_inches="tight",
+                    metadata={"Creator": "DiMES docs/make_figures.py"})
     plt.close(fig)
     print(stem)
 
@@ -214,6 +225,12 @@ def button_section():
 
 
 if __name__ == "__main__":
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--png-dir", type=Path, default=None,
+                        help="Export PNG schematics to this directory (for Sphinx HTML) instead of PDF.")
+    args = parser.parse_args()
+    PNG_DIR = args.png_dir
     geometry()
     tilt()
     boundaries()

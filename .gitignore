@@ -22,6 +22,7 @@ examples/**/shot_*_inputs.json
 
 # Temporary documentation and audit build files
 docs/_build/
+docs/source/_generated/
 audit/build_tmp/
 audit/wheels/
 

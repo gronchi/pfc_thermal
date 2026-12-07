@@ -1,54 +1,107 @@
-Geometry, heat loads and results
-================================
+Geometry, physics, and discretization
+=====================================
+
+Unit convention
+---------------
+
+``pfc_thermal`` follows a strict unit split:
+
+- **Geometry and mesh inputs** use explicit millimeters (``*_mm``):
+  ``diameter_mm``, ``width_mm``, ``length_mm``, ``thickness_mm``,
+  ``spacing_mm``, ``dz_mm``, ``sample_size_mm``, ``head_size_mm``.
+- **Physics, plasma loads, materials, and solver internals** use SI units:
+  meters, seconds, kelvin, watts, $\mathrm{W\,m^{-2}}$, and $\mathrm{W\,m^{-2}\,K^{-1}}$.
 
 Sample geometry
 ---------------
 
-The sample solver represents an extruded circular button or rectangular coupon.
-Radial position is *x*, toroidal position is *y*, and depth increases from the
-top face into the sample. Circular cut cells use their physical area and
-boundary arcs. For strongly nonuniform circular loads, check mesh convergence:
-the two-point flux approximation can incur local errors where adjacent cut-cell
-centroids are offset along a face.
+The sample solver represents an extruded circular button or rectangular coupon
+centered at $(x, y) = (0, 0)$, with $x$ radial, $y$ toroidal, and $z$ depth into
+the sample. Circular cut cells retain their exact physical intersection areas
+and boundary arc lengths.
 
-:download:`Circular and rectangular sample plans (PDF) <../figures/geometry_plan.pdf>`
+.. figure:: _generated/geometry_plan.png
+   :width: 92%
+   :align: center
 
-Incidence and boundaries
-------------------------
+   Plan views of the circular button ($D = 2R$) and rectangular coupon ($W \times L$).
 
-For a spatial factor :math:`f`, field grazing angle :math:`\alpha_B`, and local
-surface tilt :math:`\beta`, the incident heat flux on the sample is
+Incidence and load projection
+-----------------------------
+
+For a spatial profile factor $f(x, y, t)$, magnetic grazing angle $\alpha_B$,
+and local surface tilt $\beta(y)$, the incident perpendicular heat flux is
 
 .. math::
 
-   q_\perp = q_\parallel f\,\max(0,\sin(\alpha_B+\beta)).
+   q_\perp = q_\parallel \, f(x, y, t) \, \max\bigl(0, \sin(\alpha_B + \beta(y))\bigr).
 
-A flat surface uses zero tilt. A rooftop surface has opposite tilts on the
-two flanks. The top radiates to the vessel. The sides and bottom exchange heat
-with the graphite through radiation and optional contact conduction. In
-``PFCSimulation``, the holder temperature is prescribed. The coupled head
-example solves for graphite heating and includes optical shadowing.
+A flat surface uses $\beta = 0$, a uniform bevel uses $\beta = \theta_{\mathrm{tilt}}$,
+and a rooftop bevel uses $+\theta_{\mathrm{tilt}}$ on $y < 0$ and
+$-\theta_{\mathrm{tilt}}$ on $y \ge 0$.
 
-Prescribed Eich load
---------------------
+.. figure:: _generated/tilt_projection.png
+   :width: 95%
+   :align: center
 
-Set ``profile="eich"`` in ``PFCSimulation`` to prescribe a peak-normalized
-radial shape. In ``profile_kwargs``, specify the decay length ``lambda_q``,
-spreading width ``S`` and separatrix position ``x_sep`` in target-plane meters.
-The simulation evaluates this shape offline. For fitting a measured radial
-profile, see :doc:`shot_data`.
+   Local toroidal tilt projection and rooftop incidence convention.
 
-Reading a result
-----------------
+Prescribed Eich SOL load
+------------------------
 
-``T_max_surface`` records the hottest reconstructed top-face temperature at
-each output time. ``T_final`` and ``snapshots_3d`` hold cell-center
-temperatures. Use ``energy_in`` for the time-integrated incident energy.
-The signed energy residual checks discrete conservation. Check spatial
-and time-step convergence separately before interpreting a temperature peak.
+Select ``profile="eich"`` in ``PFCSimulation`` for a peak-normalized Eich
+scrape-off-layer profile :math:`q(x)` parameterized by decay length
+:math:`\lambda_q` and target spreading width :math:`S` (in meters), or fit an
+Eich profile directly from probe measurements using
+``pfc_thermal.tools.fit_eich_decay_length`` and
+``pfc_thermal.tools.reconstruct_eich_profile``.
 
-For liquid metals and saturated capillary porous systems (CPS), the model
-includes regularized fusion and evaporative cooling. Vapor shielding and
-cavity pressure have additional closures. Dryout records depletion of a
-liquid overlayer while the material properties assume continued saturation.
-See the :download:`manual <../manual.pdf>` for the assumptions and diagnostic units.
+Boundary laws
+-------------
+
+- **Top face**: Receives incident plasma flux $q_\perp$, radiates to
+  $T_{\mathrm{vessel}}(t)$ via $\varepsilon(T)\sigma(T^4 - T_{\mathrm{vessel}}^4)$,
+  and optionally includes liquid-metal evaporation and vapor shielding.
+- **Side and bottom faces**: Exchange heat with a prescribed graphite holder
+  at $T_{\mathrm{graphite}}(t)$ by parallel-plate gap radiation plus contact
+  conductance $h_c$ (constant or temperature-dependent dynamic gap closure).
+- **Vacuum rear face**: Pass ``rear_bc="vacuum"`` to ``Solver3D`` when the
+  insert underside radiates directly to the vessel across an open cavity with
+  zero contact conduction. Vacuum-rear radiation is tracked separately in
+  ``SimulationResult.energy_radiated_vacuum`` and is never lumped into
+  ``energy_lost_graphite``.
+
+.. figure:: _generated/thermal_boundaries.png
+   :width: 92%
+   :align: center
+
+   Boundary heat exchange on the extruded sample.
+
+Finite-volume discretization and enthalpy conservation
+------------------------------------------------------
+
+All finite-volume solvers advance cell enthalpy conservatively with fixed cell
+masses (evaluated at $T_{\mathrm{initial}}$) and temperature-dependent
+$k(T)$, $c_p(T)$, and $\varepsilon(T)$. Boundary face temperatures $T_f$ are
+reconstructed implicitly from half-cell conduction and the nonlinear surface
+loss law:
+
+.. math::
+
+   T_f = T_i - \frac{d_f}{k(T_i)}\,(q_{\mathrm{loss}}(T_f) - q_{\mathrm{incident}}).
+
+.. figure:: _generated/finite_volume.png
+   :width: 94%
+   :align: center
+
+   Circular cut cells with physical area centroids (left) and boundary face
+   temperature reconstruction (right).
+
+Built-in materials
+------------------
+
+``pfc_thermal.materials`` provides temperature-dependent solid and liquid-metal
+properties: ``Tungsten`` (Tolias 2017 solid fits), ``Graphite`` (ATJ / NIST
+Butland--Maddison), ``Molybdenum``, ``Beryllium``, ``CuCrZr``, ``SS316L``,
+``Lithium``, ``Tin``, ``Gallium``, and ``CPSComposite`` porous tungsten--liquid
+metal mixtures.
