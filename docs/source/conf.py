@@ -2,6 +2,8 @@
 from pfc_thermal import __version__
 
 project = "PFC Thermal"
+author = "G. Ronchi"
+copyright = "2026, G. Ronchi"
 release = version = __version__
 extensions = [
     "sphinx.ext.autodoc",

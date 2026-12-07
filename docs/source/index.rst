@@ -21,6 +21,7 @@ complete :download:`thermal model and user guide (PDF) <../manual.pdf>`.
    :caption: Getting started
 
    quickstart
+   usage
    examples
 
 .. toctree::
