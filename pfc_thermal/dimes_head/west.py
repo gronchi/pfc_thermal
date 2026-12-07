@@ -379,9 +379,69 @@ def build_west_cad_solids(geometry):
     }
 
 
+def _build_west_step_gmsh(geometry, step_path, assembly_name="west_head"):
+    """Build and export a WEST sample head STEP assembly using ``gmsh.model.occ``."""
+    from ..cad.builders import _write_gmsh_step_with_names
+    from ..cad.model import CADAssembly, gmsh_session
+
+    g = geometry
+    depth = g.holder_depth_mm
+    rn, rb = g.feature_diameter_mm / 2, g.button_body_diameter_mm / 2
+    neck, button_depth = g.button_neck_depth_mm, g.button_depth_mm
+    sx, sy, bx, by = g.sample_x_mm, g.sample_y_mm, g.feature_x_mm, g.feature_y_mm
+    width, length, sample_depth = g.sample_width_mm, g.sample_length_mm, g.sample_depth_mm
+
+    with gmsh_session() as gmsh:
+        occ = gmsh.model.occ
+        gmsh.model.add(assembly_name)
+
+        outer_full = occ.addCylinder(0.0, 0.0, -depth, 0.0, 0.0, depth, g.outer_diameter_mm / 2)
+        outer_cut = occ.addCylinder(0.0, 0.0, -depth, 0.0, 0.0, depth, g.center_diameter_mm / 2)
+        outer_res, _ = occ.cut([(3, outer_full)], [(3, outer_cut)], removeObject=True, removeTool=True)
+        outer_tag = outer_res[0][1]
+
+        center_full = occ.addCylinder(0.0, 0.0, -depth, 0.0, 0.0, depth, g.center_diameter_mm / 2)
+        sq_cut = occ.addBox(sx - width / 2, sy - length / 2, -depth, width, length, depth)
+        neck_cut = occ.addCylinder(bx, by, -neck, 0.0, 0.0, neck, rn)
+        body_cut = occ.addCylinder(bx, by, -depth, 0.0, 0.0, depth - neck, rb)
+        center_res, _ = occ.cut(
+            [(3, center_full)],
+            [(3, sq_cut), (3, neck_cut), (3, body_cut)],
+            removeObject=True,
+            removeTool=True,
+        )
+        center_tag = center_res[0][1]
+
+        square_tag = occ.addBox(sx - width / 2, sy - length / 2, -sample_depth, width, length, sample_depth)
+
+        btn_neck = occ.addCylinder(bx, by, -neck, 0.0, 0.0, neck, rn)
+        btn_body = occ.addCylinder(bx, by, -button_depth, 0.0, 0.0, button_depth - neck, rb)
+        btn_res, _ = occ.fuse([(3, btn_neck)], [(3, btn_body)], removeObject=True, removeTool=True)
+        button_tag = btn_res[0][1]
+
+        named_tags = [
+            ("outer_head", outer_tag),
+            ("center_head", center_tag),
+            ("square_sample", square_tag),
+            ("button", button_tag),
+        ]
+        dimtags = [(3, tag) for _, tag in named_tags]
+        if g.head_tilt_deg:
+            occ.rotate(dimtags, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, float(np.radians(-g.head_tilt_deg)))
+        if g.floor_lift_mm:
+            occ.translate(dimtags, 0.0, 0.0, float(g.floor_lift_mm))
+
+        path = _write_gmsh_step_with_names(gmsh, named_tags, step_path, assembly_name=assembly_name)
+
+    assembly = CADAssembly.from_step(path, manifest=False)
+    if set(assembly.parts) != {name for name, _ in named_tags}:
+        raise ValueError("STEP part names did not round-trip")
+    return assembly
+
+
 def build_west_cad(step_path, geometry=None):
     """Build, export, classify, and save a WEST sample CAD assembly."""
-    from ..cad.builders import export_step_assembly
+    from ..cad.builders import _has_cadquery, export_step_assembly
     from ..cad.model import CADAssembly
 
     g = geometry or WestSampleGeometry()
@@ -397,7 +457,10 @@ def build_west_cad(step_path, geometry=None):
         button=(0.21, 0.78, 0.81),
     )
     inserts = ("square_sample", "button")
-    assembly = export_step_assembly(build_west_cad_solids(g), step_path, colors=colors, assembly_name="west_head")
+    if _has_cadquery():
+        assembly = export_step_assembly(build_west_cad_solids(g), step_path, colors=colors, assembly_name="west_head")
+    else:
+        assembly = _build_west_step_gmsh(g, step_path, assembly_name="west_head")
     rotation, lift = g.rotation_matrix, np.array([0.0, 0.0, g.floor_lift_mm])
 
     def local_z(surface):

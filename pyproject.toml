@@ -23,7 +23,7 @@ dependencies = [
 [project.optional-dependencies]
 docs = ["sphinx>=7", "sphinx-rtd-theme>=2"]
 openfoam = ["gmsh>=4.12"]
-cad = ["gmsh>=4.12", "meshio>=5.3", "cadquery>=2.8; python_version >= '3.11'"]
+cad = ["gmsh>=4.12", "meshio>=5.3", "cadquery>=2.8; python_version >= '3.11' and python_version < '3.15'"]
 accelerate = ["pyamg>=5.2"]
 render = ["pyvista>=0.44"]
 render-web = ["pyvista[jupyter]>=0.44", "trame-pyvista", "nest_asyncio2>=1.6"]

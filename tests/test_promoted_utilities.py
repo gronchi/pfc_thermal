@@ -459,3 +459,29 @@ def test_load_settings_env_and_user_home_fallback(tmp_path, monkeypatch):
     s_env = configuration.load_settings()
     assert s_env.server == "env.example"
     assert s_env.efit_tree == "EFIT03"
+
+
+def test_gmsh_occ_cad_fallback_dimes_and_west(tmp_path, monkeypatch):
+    pytest.importorskip("gmsh")
+    from pfc_thermal.cad import builders
+    from pfc_thermal.dimes_head import (
+        DiMESHeadGeometry,
+        WestSampleGeometry,
+        build_west_cad,
+    )
+
+    monkeypatch.setattr(builders, "_has_cadquery", lambda: False)
+
+    buttons = [
+        DiMESHeadGeometry(sample_x_mm=0.0, sample_y_mm=0.0, tilt_deg=0.0, ramp_sign=-1),
+        DiMESHeadGeometry(sample_x_mm=10.92, sample_y_mm=0.0, tilt_deg=15.0, ramp_sign=-1),
+    ]
+    dimes_assy = builders.build_dimes_head_cad(buttons, tmp_path / "dimes_gmsh.step")
+    assert set(dimes_assy.parts) == {"button_0", "button_1", "graphite_head"}
+    assert all(p.volume_mm3 > 0 for p in dimes_assy.parts.values())
+    assert any(s.kind == "side_contact" for s in dimes_assy.parts["button_1"].surfaces)
+    assert any(s.kind == "heated" for s in dimes_assy.parts["button_1"].surfaces)
+
+    west_assy = build_west_cad(tmp_path / "west_gmsh.step", WestSampleGeometry())
+    assert set(west_assy.parts) == {"outer_head", "center_head", "square_sample", "button"}
+    assert all(p.volume_mm3 > 0 for p in west_assy.parts.values())

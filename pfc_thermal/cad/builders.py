@@ -1,17 +1,19 @@
-"""Parametric CadQuery B-rep solid builders for DiMES multi-button heads and stepped inserts.
+"""Parametric B-rep solid builders for DiMES multi-button heads and stepped inserts.
 
-All CAD geometry coordinates are in millimeters. CadQuery is imported lazily
-only when a builder function is called.
+All CAD geometry coordinates are in millimeters. CadQuery is used when available;
+when CadQuery (or its ``OCP`` bindings) is not installed, the builders fall back
+automatically to Gmsh's built-in OpenCASCADE kernel (``gmsh.model.occ``).
 """
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Dict, Optional, Sequence, Union
+import re
+from typing import Dict, Optional, Sequence, Tuple, Union
 
 import numpy as np
 
 from ..materials import Graphite, Tungsten
-from .model import CADAssembly
+from .model import CADAssembly, gmsh_session
 
 
 def _cadquery():
@@ -20,6 +22,115 @@ def _cadquery():
     except ImportError as exc:
         raise ImportError("CAD B-rep generation requires CadQuery (optional cad dependencies)") from exc
     return cadquery
+
+
+def _has_cadquery() -> bool:
+    try:
+        _cadquery()
+        return True
+    except ImportError:
+        return False
+
+
+def _write_gmsh_step_with_names(
+    gmsh,
+    named_tags: Sequence[Tuple[str, int]],
+    step_path: Union[str, Path],
+    assembly_name: str = "pfc_head",
+) -> CADAssembly:
+    """Export named Gmsh OCC volume tags to STEP and verify round-trip part names."""
+    path = Path(step_path).resolve()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    gmsh.model.occ.synchronize()
+
+    tag_to_name = {tag: name for name, tag in named_tags}
+    ordered_tags = [tag for _, tag in gmsh.model.getEntities(3)]
+    if set(ordered_tags) != set(tag_to_name):
+        raise ValueError("Gmsh OCC volume tags did not match named parts")
+    ordered_names = [tag_to_name[tag] for tag in ordered_tags]
+
+    gmsh.write(str(path))
+    txt = path.read_text(encoding="utf-8")
+    if len(ordered_names) == 1:
+        txt = re.sub(
+            r"Open CASCADE STEP translator [^']+ \d+(?=')",
+            ordered_names[0],
+            txt,
+        )
+    else:
+        txt = re.sub(
+            r"Open CASCADE STEP translator [^']+ \d+(?=')",
+            assembly_name,
+            txt,
+        )
+        for idx, name in enumerate(ordered_names, start=1):
+            txt = re.sub(
+                rf"Open CASCADE STEP translator [^']+ \d+\.{idx}(?=')",
+                name,
+                txt,
+            )
+    path.write_text(txt, encoding="utf-8")
+
+    # Release the build session before CADAssembly.from_step opens its own session.
+    return path
+
+
+def _build_dimes_head_step_gmsh(
+    buttons: Sequence[object],
+    step_path: Union[str, Path],
+    assembly_name: str = "dimes_head",
+) -> CADAssembly:
+    """Build and export a DiMES head STEP assembly directly with ``gmsh.model.occ``."""
+    if not buttons:
+        raise ValueError("buttons must contain at least one DiMESHeadGeometry")
+    head_r = buttons[0].head_diameter * 500.0
+    head_depth = buttons[0].head_depth * 1e3
+
+    with gmsh_session() as gmsh:
+        occ = gmsh.model.occ
+        gmsh.model.add(assembly_name)
+        head_tag = occ.addCylinder(0.0, 0.0, -head_depth, 0.0, 0.0, head_depth, head_r)
+        named_tags: list[Tuple[str, int]] = []
+
+        for idx, b in enumerate(buttons):
+            bx, by = b.sample_x * 1e3, b.sample_y * 1e3
+            rn = b.sample_diameter * 500.0
+            rb = b.sample_body_diameter * 500.0
+            lip = b.lip_depth * 1e3
+            depth = b.sample_depth * 1e3
+            prot = b.protrusion * 1e3
+
+            # Cut stepped bore out of the graphite head.
+            bore_neck = occ.addCylinder(bx, by, -lip, 0.0, 0.0, lip, rn)
+            bore_body = occ.addCylinder(bx, by, -head_depth, 0.0, 0.0, head_depth - lip, rb)
+            cut_head, _ = occ.cut([(3, head_tag)], [(3, bore_neck), (3, bore_body)], removeObject=True, removeTool=True)
+            head_tag = cut_head[0][1]
+
+            # Build stepped button solid.
+            body = occ.addCylinder(bx, by, -depth, 0.0, 0.0, depth - lip, rb)
+            top_h = lip + (prot if b.tilt_deg else 0.0)
+            neck = occ.addCylinder(bx, by, -lip, 0.0, 0.0, top_h, rn)
+            fused, _ = occ.fuse([(3, body)], [(3, neck)], removeObject=True, removeTool=True)
+            btn_tag = fused[0][1]
+
+            if b.tilt_deg and prot > 0:
+                t_rad = float(np.radians(b.tilt_deg))
+                y_edge = by - b.ramp_sign * rn
+                cutter = occ.addBox(bx - 10.0, y_edge - 10.0, 0.0, 20.0, 20.0, 20.0)
+                occ.rotate([(3, cutter)], bx, y_edge, 0.0, 1.0, 0.0, 0.0, float(b.ramp_sign * t_rad))
+                cut_btn, _ = occ.cut([(3, btn_tag)], [(3, cutter)], removeObject=True, removeTool=True)
+                btn_tag = cut_btn[0][1]
+
+            named_tags.append((f"button_{idx}", btn_tag))
+
+        named_tags.append(("graphite_head", head_tag))
+        path = _write_gmsh_step_with_names(gmsh, named_tags, step_path, assembly_name=assembly_name)
+
+    assembly = CADAssembly.from_step(path, manifest=False)
+    expected = {name for name, _ in named_tags}
+    if set(assembly.parts) != expected:
+        raise ValueError("STEP part names did not round-trip")
+    return assembly
 
 
 def make_stepped_button_solid(button):
@@ -123,8 +234,11 @@ def build_dimes_head_cad(
     """
     if contact_mode not in ("lip", "all"):
         raise ValueError("contact_mode must be 'lip' or 'all'")
-    solids = build_dimes_head_solids(buttons)
-    assembly = export_step_assembly(solids, step_path, assembly_name=assembly_name)
+    if _has_cadquery():
+        solids = build_dimes_head_solids(buttons)
+        assembly = export_step_assembly(solids, step_path, assembly_name=assembly_name)
+    else:
+        assembly = _build_dimes_head_step_gmsh(buttons, step_path, assembly_name=assembly_name)
 
     if button_materials is None:
         materials = [Tungsten] * len(buttons)
