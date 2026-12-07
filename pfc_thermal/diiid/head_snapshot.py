@@ -61,7 +61,8 @@ def fetch_head_snapshot(shot=187181, time_ms=3400., window_ms=1.,
     incoming = magnetic/np.linalg.norm(magnetic)*(-np.sign(magnetic[2]))
 
     # AEQDSK strike data carry their own time axis, which need not equal GTIME.
-    import MDSplus
+    from .configuration import import_mdsplus
+    MDSplus = import_mdsplus()
     conn = MDSplus.Connection(server)
     try:
         conn.openTree(tree, shot)

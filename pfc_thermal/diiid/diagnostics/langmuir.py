@@ -148,10 +148,8 @@ class LangmuirFetcher:
         Fetch data for specified probe labels (e.g. ['S-6', 'S-7', ...]).
         If probes is None, defaults to DEFAULT_DIMES_PROBES (floor and shelf).
         """
-        try:
-            import MDSplus
-        except ImportError:
-            raise ImportError("MDSplus python package is required to fetch Langmuir data from DIII-D.")
+        from ..configuration import import_mdsplus
+        MDSplus = import_mdsplus()
 
         target_probes = probes or DEFAULT_DIMES_PROBES
 

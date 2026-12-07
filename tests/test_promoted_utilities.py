@@ -410,3 +410,16 @@ def test_cad_material_overrides_apply_on_fresh_build(tmp_path):
         material_overrides={"button_0": Graphite},
     )
     assert assembly.parts["button_0"].material_name == "graphite"
+
+
+def test_import_mdsplus_falls_back_to_mdsthin(monkeypatch):
+    import sys
+    import types
+    from pfc_thermal.diiid.configuration import import_mdsplus
+
+    sentinel = types.SimpleNamespace(Connection=object)
+    fake_mdsthin = types.ModuleType("mdsthin")
+    fake_mdsthin.MDSplus = sentinel
+    monkeypatch.setitem(sys.modules, "MDSplus", None)
+    monkeypatch.setitem(sys.modules, "mdsthin", fake_mdsthin)
+    assert import_mdsplus() is sentinel

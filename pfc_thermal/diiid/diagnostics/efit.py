@@ -80,10 +80,8 @@ class EFITFetcher:
 
     def fetch(self) -> EFITFetcher:
         """Fetch GEQDSK equilibrium fields from the specified EFIT tree."""
-        try:
-            import MDSplus
-        except ImportError:
-            raise ImportError("MDSplus python package is required to fetch EFIT data from DIII-D.")
+        from ..configuration import import_mdsplus
+        MDSplus = import_mdsplus()
 
         logger.info("Opening tree '%s' for shot %d on %s", self.tree, self.shot, self.server)
         conn = MDSplus.Connection(self.server)

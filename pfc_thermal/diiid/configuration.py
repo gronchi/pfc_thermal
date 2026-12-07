@@ -48,3 +48,19 @@ def resolve_settings(server: Optional[str] = None, efit_tree: Optional[str] = No
     if not isinstance(resolved_tree, str) or not resolved_tree.strip():
         raise RuntimeError("EFIT_TREE must be a non-empty tree name")
     return MDSplusSettings(server=resolved_server.strip(), efit_tree=resolved_tree.strip())
+
+
+def import_mdsplus():
+    """Import ``MDSplus``, falling back to ``from mdsthin import MDSplus`` when absent."""
+    try:
+        import MDSplus
+        return MDSplus
+    except ImportError:
+        try:
+            from mdsthin import MDSplus
+            return MDSplus
+        except ImportError as exc:
+            raise ImportError(
+                "An MDSplus client is required to fetch DIII-D data. "
+                "Install 'MDSplus' or the lightweight 'mdsthin' package."
+            ) from exc
