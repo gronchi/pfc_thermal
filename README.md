@@ -10,6 +10,21 @@ From the repository root, using Python 3.9 or newer:
 python -m pip install -e .
 ```
 
+Optional extras can be combined as needed:
+
+| Extra | Packages | Purpose |
+| --- | --- | --- |
+| `accelerate` | `pyamg` | Algebraic multigrid (AMG) preconditioner to speed up large 3D structured and CAD FEM solves |
+| `cad` | `cadquery` (Python 3.11+), `gmsh`, `meshio` | Parametric STEP B-rep geometry and adaptive tetrahedral FEM (`pfc_thermal.cad`) |
+| `render-web` | `trame-pyvista`, `pyvista[jupyter]` | Interactive 3D HTML export from PyVista scenes |
+| `diiid` | `mdsplus` (or install `mdsthin` separately) | Live DIII-D Langmuir probe and EFIT data access |
+
+For example, to install with CAD support, solver acceleration, and HTML export:
+
+```sh
+python -m pip install -e ".[cad,accelerate,render-web]"
+```
+
 ## Bare tungsten tile
 
 Heat a flat tile for 0.2 seconds with a prescribed plasma load. All faces radiate to 300 K surroundings.
@@ -61,6 +76,6 @@ plot_sample_history(result.time, {"Tile": result.T_max_surface},
 tile.plot_surface(snapshot_idx=-1, save_path="tile_surface.png")
 ```
 
-For shot heat flux, `compute_multi_button_flux` evaluates the projected load on the head and `plot_surface_flux_overview` draws plan and 3D views in MW/m². For a coupled CAD run, `result.save_snapshot(path, solver)` saves the mesh and nodal temperatures for `render_cad_snapshot`. Install `.[render]` for PyVista or `.[render-web]` for HTML export. The [visualization reference](docs/source/api.rst#visualization) includes a CAD section example.
+For shot heat flux, `compute_multi_button_flux` evaluates the projected load on the head and `plot_surface_flux_overview` draws plan and 3D views in MW/m². For a coupled CAD run, `result.save_snapshot(path, solver)` saves the mesh and nodal temperatures for `render_cad_snapshot`. PyVista is included by default; install `.[render-web]` for interactive HTML export. The [visualization reference](docs/source/api.rst#visualization) includes a CAD section example.
 
 [User guide](docs/source/index.rst) · [PDF manual](docs/manual.pdf) · [Examples](examples/README.md) · [MIT license](LICENSE)

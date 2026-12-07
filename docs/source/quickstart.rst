@@ -10,6 +10,42 @@ From the repository root, install the package into your Python environment
 
    python -m pip install -e .
 
+Optional extras
+---------------
+
+The base installation covers 1D, 3D structured finite-volume, axisymmetric, and
+coupled multi-button head models, as well as PyVista 3D rendering. Add optional
+extras for CAD finite elements, faster linear solves, interactive HTML export,
+or live DIII-D shot data:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 16 30 54
+
+   * - Extra
+     - Packages
+     - Purpose
+   * - ``accelerate``
+     - ``pyamg``
+     - Algebraic multigrid (AMG) preconditioner to speed up large 3D structured
+       and tetrahedral CAD solves.
+   * - ``cad``
+     - ``cadquery`` (Python 3.11+), ``gmsh``, ``meshio``
+     - Parametric STEP B-rep geometry generation and adaptive conformal
+       tetrahedral FEM (:doc:`cad_fem`).
+   * - ``render-web``
+     - ``trame-pyvista``, ``pyvista[jupyter]``
+     - Interactive 3D HTML export from PyVista scenes.
+   * - ``diiid``
+     - ``mdsplus`` (or install ``mdsthin`` separately)
+     - Live DIII-D Langmuir probe and EFIT data access (:doc:`shot_data`).
+
+Extras can be combined in a single command, for example:
+
+.. code-block:: console
+
+   python -m pip install -e ".[cad,accelerate,render-web]"
+
 Bare tungsten tile
 ------------------
 
