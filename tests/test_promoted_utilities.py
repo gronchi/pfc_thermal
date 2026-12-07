@@ -423,3 +423,13 @@ def test_import_mdsplus_falls_back_to_mdsthin(monkeypatch):
     monkeypatch.setitem(sys.modules, "MDSplus", None)
     monkeypatch.setitem(sys.modules, "mdsthin", fake_mdsthin)
     assert import_mdsplus() is sentinel
+
+
+def test_missing_local_settings_warns_and_exits(tmp_path, monkeypatch):
+    from pfc_thermal.diiid import configuration
+
+    monkeypatch.setattr(configuration, "SETTINGS_PATH", tmp_path / "missing_local_settings.py")
+    with pytest.warns(UserWarning, match="DIII-D MDSplus settings are missing"):
+        with pytest.raises(SystemExit) as exc:
+            configuration.load_settings()
+    assert exc.value.code == 0
