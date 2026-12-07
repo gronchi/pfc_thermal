@@ -35,6 +35,6 @@ Visualization guide
   - ``samples=("S6", "S5")`` (or ``None`` for the two hottest samples) with
     ``section_axis="tangential"`` (default) or ``"radial"`` through each sample
     center.
-  - Arbitrary planar section cuts ``x_cuts=(...)`` (tangential $y$--$z$ planes)
-    and ``y_cuts=(...)`` (radial $x$--$z$ planes) via ``render_cad_section_views``.
+  - Arbitrary planar section cuts ``x_cuts=(...)`` (tangential :math:`y\text{-}z` planes)
+    and ``y_cuts=(...)`` (radial :math:`x\text{-}z` planes) via ``render_cad_section_views``.
   - Mesh inspection panels via ``out_mesh_png`` / ``out_mesh_html``.

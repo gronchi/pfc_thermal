@@ -15,13 +15,13 @@ Physical models
   matrix and liquid metal properties with user-specified porosity, pore radius,
   and Bruggeman/parallel/series thermal conductivity closures.
 - **Hertz--Knudsen evaporation** (``evaporation=True``): Computes temperature-
-  and back-pressure-dependent evaporative mass flux $\dot{m}_{\mathrm{evap}}$
-  and latent cooling flux $q_{\mathrm{evap}}$ on heated top faces.
+  and back-pressure-dependent evaporative mass flux :math:`\dot{m}_{\mathrm{evap}}`
+  and latent cooling flux :math:`q_{\mathrm{evap}}` on heated top faces.
 - **Vapor shielding** (``vapor_shielding="sigmoid"`` or ``"density"``):
   Attenuates incident plasma flux by an empirical shielding fraction
-  $\eta_{\mathrm{vs}} \in [0, \eta_{\max}]$.
+  :math:`\eta_{\mathrm{vs}} \in [0, \eta_{\max}]`.
 - **Divertlet cavity** (``divertlet=True``): Solves particle balance in a
-  recessed vapor cavity to couple local vapor pressure $P_{\mathrm{vapor}}(t)$
+  recessed vapor cavity to couple local vapor pressure :math:`P_{\mathrm{vapor}}(t)`
   and column density back into evaporation and shielding.
 - **Capillary hydraulics** (``CPSHydraulics``): Tracks film thickness and
   capillary dryout onset across heated faces.

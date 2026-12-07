@@ -59,9 +59,9 @@ sidewalls.
 
    Matplotlib 2D plan and 3D surface heat-flux overview for an illustrative
    seven-button DiMES head under a synthetic Eich SOL load
-   ($\lambda_q = 20\;\mathrm{mm}$, $S = 3\;\mathrm{mm}$,
-   $q_{\parallel,\mathrm{peak}} = 90\;\mathrm{MW\,m^{-2}}$,
-   $\alpha_B = 1.8^\circ$).
+   (:math:`\lambda_q = 20\;\mathrm{mm}`, :math:`S = 3\;\mathrm{mm}`,
+   :math:`q_{\parallel,\mathrm{peak}} = 90\;\mathrm{MW\,m^{-2}}`,
+   :math:`\alpha_B = 1.8^\circ`).
 
 .. figure:: ../figures/synthetic_7button_flux.png
    :width: 92%
@@ -76,7 +76,7 @@ sidewalls.
 
    Maximum temperature evolution across all seven samples and the graphite
    holder for a synthetic 3 s flat-top pulse followed by 1 s of cooldown
-   ($T_0 = 400\;\mathrm{K}$).
+   (:math:`T_0 = 400\;\mathrm{K}`).
 
 WEST head decoupled solvers
 ---------------------------

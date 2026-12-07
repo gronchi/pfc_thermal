@@ -33,7 +33,7 @@ volume/area fidelity with ``CADMesh.validate_measures()``.
    :align: center
 
    Adaptive conformal Gmsh tetrahedral mesh for a seven-button DiMES head
-   (``sample_size_mm=0.5``, ``head_size_mm=2.5``). Left: 3D cutaway ($y \le 0$)
+   (``sample_size_mm=0.5``, ``head_size_mm=2.5``). Left: 3D cutaway (:math:`y \le 0`)
    showing fine tungsten elements graded into coarse graphite. Right: toroidal
    planar cross-section through an angled 15° button.
 

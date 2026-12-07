@@ -10,13 +10,13 @@ Unit convention
   ``diameter_mm``, ``width_mm``, ``length_mm``, ``thickness_mm``,
   ``spacing_mm``, ``dz_mm``, ``sample_size_mm``, ``head_size_mm``.
 - **Physics, plasma loads, materials, and solver internals** use SI units:
-  meters, seconds, kelvin, watts, $\mathrm{W\,m^{-2}}$, and $\mathrm{W\,m^{-2}\,K^{-1}}$.
+  meters, seconds, kelvin, watts, :math:`\mathrm{W\,m^{-2}}`, and :math:`\mathrm{W\,m^{-2}\,K^{-1}}`.
 
 Sample geometry
 ---------------
 
 The sample solver represents an extruded circular button or rectangular coupon
-centered at $(x, y) = (0, 0)$, with $x$ radial, $y$ toroidal, and $z$ depth into
+centered at :math:`(x, y) = (0, 0)`, with :math:`x` radial, :math:`y` toroidal, and :math:`z` depth into
 the sample. Circular cut cells retain their exact physical intersection areas
 and boundary arc lengths.
 
@@ -24,21 +24,21 @@ and boundary arc lengths.
    :width: 92%
    :align: center
 
-   Plan views of the circular button ($D = 2R$) and rectangular coupon ($W \times L$).
+   Plan views of the circular button (:math:`D = 2R`) and rectangular coupon (:math:`W \times L`).
 
 Incidence and load projection
 -----------------------------
 
-For a spatial profile factor $f(x, y, t)$, magnetic grazing angle $\alpha_B$,
-and local surface tilt $\beta(y)$, the incident perpendicular heat flux is
+For a spatial profile factor :math:`f(x, y, t)`, magnetic grazing angle :math:`\alpha_B`,
+and local surface tilt :math:`\beta(y)`, the incident perpendicular heat flux is
 
 .. math::
 
    q_\perp = q_\parallel \, f(x, y, t) \, \max\bigl(0, \sin(\alpha_B + \beta(y))\bigr).
 
-A flat surface uses $\beta = 0$, a uniform bevel uses $\beta = \theta_{\mathrm{tilt}}$,
-and a rooftop bevel uses $+\theta_{\mathrm{tilt}}$ on $y < 0$ and
-$-\theta_{\mathrm{tilt}}$ on $y \ge 0$.
+A flat surface uses :math:`\beta = 0`, a uniform bevel uses :math:`\beta = \theta_{\mathrm{tilt}}`,
+and a rooftop bevel uses :math:`+\theta_{\mathrm{tilt}}` on :math:`y < 0` and
+:math:`-\theta_{\mathrm{tilt}}` on :math:`y \ge 0`.
 
 .. figure:: _generated/tilt_projection.png
    :width: 95%
@@ -59,12 +59,12 @@ Eich profile directly from probe measurements using
 Boundary laws
 -------------
 
-- **Top face**: Receives incident plasma flux $q_\perp$, radiates to
-  $T_{\mathrm{vessel}}(t)$ via $\varepsilon(T)\sigma(T^4 - T_{\mathrm{vessel}}^4)$,
+- **Top face**: Receives incident plasma flux :math:`q_\perp`, radiates to
+  :math:`T_{\mathrm{vessel}}(t)` via :math:`\varepsilon(T)\sigma(T^4 - T_{\mathrm{vessel}}^4)`,
   and optionally includes liquid-metal evaporation and vapor shielding.
 - **Side and bottom faces**: Exchange heat with a prescribed graphite holder
-  at $T_{\mathrm{graphite}}(t)$ by parallel-plate gap radiation plus contact
-  conductance $h_c$ (constant or temperature-dependent dynamic gap closure).
+  at :math:`T_{\mathrm{graphite}}(t)` by parallel-plate gap radiation plus contact
+  conductance :math:`h_c` (constant or temperature-dependent dynamic gap closure).
 - **Vacuum rear face**: Pass ``rear_bc="vacuum"`` to ``Solver3D`` when the
   insert underside radiates directly to the vessel across an open cavity with
   zero contact conduction. Vacuum-rear radiation is tracked separately in
@@ -81,8 +81,8 @@ Finite-volume discretization and enthalpy conservation
 ------------------------------------------------------
 
 All finite-volume solvers advance cell enthalpy conservatively with fixed cell
-masses (evaluated at $T_{\mathrm{initial}}$) and temperature-dependent
-$k(T)$, $c_p(T)$, and $\varepsilon(T)$. Boundary face temperatures $T_f$ are
+masses (evaluated at :math:`T_{\mathrm{initial}}`) and temperature-dependent
+:math:`k(T)`, :math:`c_p(T)`, and :math:`\varepsilon(T)`. Boundary face temperatures :math:`T_f` are
 reconstructed implicitly from half-cell conduction and the nonlinear surface
 loss law:
 
