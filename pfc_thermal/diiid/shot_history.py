@@ -106,12 +106,16 @@ def fetch_shot_history(
         data = fetched[probe_list[0]]
         payload["probe_time"] = np.asarray(data["time_ms"], dtype=float) * 1e-3
         payload["parallel"] = np.asarray(data["q_parallel_W_m2"], dtype=float)
+        if "r" in data and "z" in data:
+            payload["probe_RZ"] = np.array([float(data["r"]), float(data["z"])], dtype=float)
     else:
         payload["probes"] = np.asarray(probe_list)
         for label in probe_list:
             data = fetched[label]
             payload[f"probe_{label}_time"] = np.asarray(data["time_ms"], dtype=float) * 1e-3
             payload[f"probe_{label}_parallel"] = np.asarray(data["q_parallel_W_m2"], dtype=float)
+            if "r" in data and "z" in data:
+                payload[f"probe_{label}_RZ"] = np.array([float(data["r"]), float(data["z"])], dtype=float)
 
     if cache is not None:
         cache.parent.mkdir(parents=True, exist_ok=True)

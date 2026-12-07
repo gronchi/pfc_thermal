@@ -8,10 +8,12 @@ from pathlib import Path
 import numpy as np
 
 from pfc_thermal import PFCSimulation
+from pfc_thermal.diiid import fetch_shot_history
 from pfc_thermal.diiid.head_snapshot import fetch_head_snapshot, save_head_snapshot
 from pfc_thermal.dimes_head import (
     SteppedButtonSolver,
     WestSampleGeometry,
+    prepare_west_shot_load,
     surface_meshes,
     west_shot_load,
 )
@@ -19,6 +21,7 @@ from pfc_thermal.dimes_head.pyvista import configure_camera, export_plotter_html
 from pfc_thermal.dimes_head.west import attach_west_flux, west_flux_color_limits
 from pfc_thermal.materials import Tungsten
 from pfc_thermal.solver_3d import Solver3D
+from pfc_thermal.tools import BinnedFlux
 from pfc_thermal.visualization import plot_sample_history
 
 # ---------------------------------------------------------------------------
@@ -26,6 +29,7 @@ from pfc_thermal.visualization import plot_sample_history
 # ---------------------------------------------------------------------------
 OUTDIR = Path(__file__).resolve().parent / "output"
 SHOT = 207739
+PROBES = ("S-6", "S-7")
 SNAPSHOT_TIME_MS = 3500.0
 
 # Geometry, materials & mesh
@@ -39,8 +43,7 @@ H_SIDE = 750.0         # W/(m^2 K) cylindrical/side graphite contact
 T_GRAPHITE = 300.0     # K prescribed holder temperature
 T_VESSEL = 300.0       # K enclosure radiation temperature
 T_INITIAL = 300.0      # K
-DURATION_S = 0.20      # s constant-load benchmark pulse
-DT = 0.01              # s
+DT = 0.02              # s time step for full-discharge solve
 
 # Visualization options
 PLOT_SAMPLES_1D = ("Square W", "Button W")
@@ -88,27 +91,36 @@ def main():
     )
 
     # -----------------------------------------------------------------------
-    # 3. Experimental Data (DIII-D reference shot 207739 @ 3500 ms)
+    # 3. Experimental Data (full DIII-D shot 207739 discharge + 3D snapshot)
     # -----------------------------------------------------------------------
-    snap_path = OUTDIR / "shot_207739_snapshot.json"
+    raw = fetch_shot_history(
+        SHOT, PROBES, cache_path=OUTDIR / f"shot_{SHOT}_history.npz", refresh=REFRESH_DATA
+    )
+    edges, parallel, perpendicular, _ = prepare_west_shot_load(raw, geo, dt=DT)
+    duration_s = float(edges[-1] - edges[0])
+    flux_fn = BinnedFlux(edges, perpendicular, relative=True)
+
+    snap_path = OUTDIR / f"shot_{SHOT}_snapshot.json"
     if REFRESH_DATA or not snap_path.exists():
         snapshot = fetch_head_snapshot(SHOT, SNAPSHOT_TIME_MS)
         save_head_snapshot(snapshot, snap_path)
     else:
         snapshot = json.loads(snap_path.read_text(encoding="utf8"))
     load = west_shot_load(geo, snapshot)
-    q_perp = load["q_perp_W_m2"]
+    q_perp_snap = load["q_perp_W_m2"]
 
     # -----------------------------------------------------------------------
-    # 4. Compute
+    # 4. Compute (full discharge)
     # -----------------------------------------------------------------------
-    square_solver.top_flux = lambda t: np.full(len(square_solver.top_areas), q_perp)
-    square_res = square_solver.solve(t_total=DURATION_S, dt=DT, T_initial=T_INITIAL)
-    button_res = button_solver.solve(q_perp=q_perp, duration=DURATION_S, dt=DT, T_initial=T_INITIAL)
+    square_solver.top_flux = lambda t: np.full(len(square_solver.top_areas), flux_fn(t))
+    square_res = square_solver.solve(t_total=duration_s, dt=DT, T_initial=T_INITIAL)
+    button_res = button_solver.solve(q_perp=flux_fn, duration=duration_s, dt=DT, T_initial=T_INITIAL)
 
     summary = {
         "shot": SHOT,
-        "q_perp_MW_m2": round(q_perp / 1e6, 3),
+        "discharge_window_s": [round(float(edges[0]), 3), round(float(edges[-1]), 3)],
+        "peak_q_perp_MW_m2": round(float(np.max(perpendicular)) / 1e6, 3),
+        "snapshot_q_perp_MW_m2": round(q_perp_snap / 1e6, 3),
         "square_peak_K": round(float(square_res.peak_temperature), 2),
         "button_peak_K": round(float(button_res.peak_surface), 2),
     }
@@ -118,21 +130,22 @@ def main():
     # -----------------------------------------------------------------------
     # 5. Visualize (1D Matplotlib history + 3D PyVista surface flux)
     # -----------------------------------------------------------------------
+    t_shot = edges[0] + square_res.time
     series_T = {
         "Square W": square_res.T_max_surface,
         "Button W": button_res.surface_temperature.max(axis=1),
     }
     plot_sample_history(
-        square_res.time,
+        t_shot,
         series_T,
         samples=PLOT_SAMPLES_1D,
         quantity="temperature",
-        title=f"WEST inserts  |  DIII-D {SHOT} reference load ({q_perp / 1e6:.2f} MW/m²)",
+        title=f"WEST inserts  |  DIII-D {SHOT} full discharge",
         save_path=OUTDIR / "temperature_history.png",
     )
 
     meshes = surface_meshes(geo, world=True)
-    attach_west_flux(geo, meshes, q_perp, load)
+    attach_west_flux(geo, meshes, q_perp_snap, load)
     clim = west_flux_color_limits(meshes)
     p = make_plotter(off_screen=not INTERACTIVE_3D)
     first = True
@@ -150,7 +163,7 @@ def main():
             first = False
         else:
             p.add_mesh(mesh, color="#495664", smooth_shading=True, specular=0.2)
-    p.add_text(f"WEST sample head  /  q_perp = {q_perp / 1e6:.2f} MW/m²", position="upper_left", font_size=18, color="white")
+    p.add_text(f"WEST sample head  /  q_perp = {q_perp_snap / 1e6:.2f} MW/m²", position="upper_left", font_size=18, color="white")
     configure_camera(p, (0.0, 0.0, 0.0), geo.outer_diameter_mm * 1.15)
     p.screenshot(str(OUTDIR / "flux.png"))
     if EXPORT_PYVISTA_HTML:

@@ -11,10 +11,11 @@ import numpy as np
 from pfc_thermal.cad import MeshOptions, load_or_mesh_assembly
 from pfc_thermal.cad.pyvista import render_cad_snapshot
 from pfc_thermal.cad.thermal import CADAssemblySolver
-from pfc_thermal.diiid.head_snapshot import fetch_head_snapshot, save_head_snapshot
-from pfc_thermal.dimes_head import WestSampleGeometry, build_west_cad, west_shot_load
+from pfc_thermal.diiid import fetch_shot_history
+from pfc_thermal.dimes_head import WestSampleGeometry, build_west_cad, prepare_west_shot_load
 from pfc_thermal.dimes_head.west import require_exposed_west_inserts
 from pfc_thermal.materials import Graphite, Tungsten
+from pfc_thermal.tools import BinnedFlux
 from pfc_thermal.visualization import plot_sample_history
 
 # ---------------------------------------------------------------------------
@@ -22,7 +23,7 @@ from pfc_thermal.visualization import plot_sample_history
 # ---------------------------------------------------------------------------
 OUTDIR = Path(__file__).resolve().parent / "output"
 SHOT = 207739
-SNAPSHOT_TIME_MS = 3500.0
+PROBES = ("S-6", "S-7")
 
 # Geometry, materials & adaptive Gmsh mesh
 HEAD_TILT_DEG = -5.0
@@ -42,8 +43,8 @@ H_CONTACT = 750.0      # W/(m^2 K) side contact conductance
 T_VESSEL = 300.0       # K enclosure radiation temperature
 T_FIXED = 300.0        # K holder underside heat sink
 T_INITIAL = 300.0      # K
-DURATION_S = 0.20      # s constant-load benchmark pulse
-DT = 0.01              # s
+DT = 0.05              # s time step for full-discharge solve
+SNAPSHOT_INTERVAL_S = 0.25
 
 # Visualization options: arbitrary radial (y=const) and tangential (x=const) cuts [mm]
 X_CUTS_MM = (-6.1, 10.2)  # tangential cuts through square center and button center
@@ -95,32 +96,37 @@ def main():
     solver = CADAssemblySolver(mesh, h_contact=H_CONTACT, T_vessel=T_VESSEL, T_fixed=T_FIXED, exact_measures=True)
 
     # -----------------------------------------------------------------------
-    # 4. Experimental Data
+    # 4. Experimental Data (full DIII-D shot 207739 discharge)
     # -----------------------------------------------------------------------
-    snap_path = OUTDIR / "shot_207739_snapshot.json"
-    if REFRESH_DATA or not snap_path.exists():
-        snapshot = fetch_head_snapshot(SHOT, SNAPSHOT_TIME_MS)
-        save_head_snapshot(snapshot, snap_path)
-    else:
-        snapshot = json.loads(snap_path.read_text(encoding="utf8"))
-    load = west_shot_load(geo, snapshot)
-    q_perp = load["q_perp_W_m2"]
+    raw = fetch_shot_history(
+        SHOT, PROBES, cache_path=OUTDIR / f"shot_{SHOT}_history.npz", refresh=REFRESH_DATA
+    )
+    edges, parallel, perpendicular, _ = prepare_west_shot_load(raw, geo, dt=DT)
+    duration_s = float(edges[-1] - edges[0])
+    flux_fn = BinnedFlux(edges, perpendicular, relative=True)
 
     # -----------------------------------------------------------------------
-    # 5. Compute
+    # 5. Compute (full discharge)
     # -----------------------------------------------------------------------
     result = solver.solve(
-        q_perp=q_perp, duration=DURATION_S, dt=DT, T_initial=T_INITIAL, snapshot_interval=DURATION_S
+        q_perp=flux_fn,
+        duration=duration_s,
+        dt=DT,
+        T_initial=T_INITIAL,
+        snapshot_interval=SNAPSHOT_INTERVAL_S,
     )
-    snap_npz = OUTDIR / "temperature_final.npz"
-    result.save_snapshot(snap_npz, solver, snapshot=-1)
+    peak_snap_idx = int(np.argmax([float(s.max()) for s in result.snapshots]))
+    snap_npz = OUTDIR / "temperature_peak.npz"
+    result.save_snapshot(snap_npz, solver, snapshot=peak_snap_idx)
 
     summary = {
+        "shot": SHOT,
+        "discharge_window_s": [round(float(edges[0]), 3), round(float(edges[-1]), 3)],
         "tetrahedra": int(len(mesh.tetrahedra)),
         "dofs": int(solver.n_dofs),
         "solve_s": round(result.solve_seconds, 3),
-        "q_perp_MW_m2": round(q_perp / 1e6, 3),
-        "part_peaks_K": {name: round(float(arr[-1]), 2) for name, arr in result.part_max.items()},
+        "peak_q_perp_MW_m2": round(float(np.max(perpendicular)) / 1e6, 3),
+        "part_peaks_K": {name: round(float(np.max(arr)), 2) for name, arr in result.part_max.items()},
         "max_energy_residual_J": float(np.abs(result.balance_error_J).max()),
     }
     (OUTDIR / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf8")
@@ -129,12 +135,13 @@ def main():
     # -----------------------------------------------------------------------
     # 6. Visualize (1D Matplotlib history + 3D PyVista radial & tangential cuts)
     # -----------------------------------------------------------------------
+    t_shot = edges[0] + result.time
     plot_sample_history(
-        result.time,
+        t_shot,
         result.part_max,
         samples=PLOT_SAMPLES_1D,
         quantity="temperature",
-        title=f"WEST coupled CAD/FEM  |  DIII-D {SHOT} ({q_perp / 1e6:.2f} MW/m²)",
+        title=f"WEST coupled CAD/FEM  |  DIII-D {SHOT} full discharge",
         save_path=OUTDIR / "temperature_history.png",
     )
     render_cad_snapshot(

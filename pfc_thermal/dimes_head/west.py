@@ -558,24 +558,47 @@ def west_flux_color_limits(meshes, log_scale=False, log_min_mw_m2=None):
 
 
 def prepare_west_shot_load(raw, geometry, dt=0.01):
-    """Bin measured S-6/S-7 q_parallel and project onto the tilted WEST geometry along EFIT B."""
+    """Bin measured S-6/S-7 q_parallel and project onto the tilted WEST geometry along EFIT B.
+
+    Accepts dictionaries returned by :func:`pfc_thermal.diiid.fetch_shot_history`
+    (seconds, ``field_time`` / ``field`` / ``probe_<label>_*``) as well as legacy
+    millisecond archives (``field_time_ms`` / ``B_R_phi_Z_T`` / ``<label>_*``).
+    """
     from ..diiid.processing import bin_average, interpolate_at_position, probe_coverage
     if not np.isfinite(dt) or dt <= 0:
         raise ValueError("dt must be positive")
     labels = ["S-6", "S-7"]
-    start = np.floor(max(raw[k + "_time_ms"][0] for k in labels) * 0.001 / dt + 1e-10) * dt
-    end = np.ceil(min(raw[k + "_time_ms"][-1] for k in labels) * 0.001 / dt) * dt
+
+    def _probe_series(label):
+        if f"probe_{label}_time" in raw:
+            return (
+                np.asarray(raw[f"probe_{label}_time"], dtype=float),
+                np.asarray(raw[f"probe_{label}_parallel"], dtype=float),
+                np.asarray(raw[f"probe_{label}_RZ"], dtype=float),
+            )
+        return (
+            np.asarray(raw[label + "_time_ms"], dtype=float) * 0.001,
+            np.asarray(raw[label + "_q_parallel_W_m2"], dtype=float),
+            np.asarray(raw[label + "_RZ"], dtype=float),
+        )
+
+    probe_data = {label: _probe_series(label) for label in labels}
+    start = np.floor(max(probe_data[k][0][0] for k in labels) / dt + 1e-10) * dt
+    end = np.ceil(min(probe_data[k][0][-1] for k in labels) / dt) * dt
     n = int(round((end - start) / dt))
     edges = np.linspace(start, end, n + 1)
     centers = (edges[:-1] + edges[1:]) / 2
-    field_time = raw["field_time_ms"] * 0.001
-    magnetic = raw["B_R_phi_Z_T"]
+    field_time = (
+        np.asarray(raw["field_time"], dtype=float)
+        if "field_time" in raw
+        else np.asarray(raw["field_time_ms"], dtype=float) * 0.001
+    )
+    magnetic = np.asarray(raw["field"] if "field" in raw else raw["B_R_phi_Z_T"], dtype=float)
     if not np.all(np.isfinite(magnetic)) or np.any(np.linalg.norm(magnetic, axis=1) == 0):
         raise ValueError("Invalid EFIT magnetic field")
     qpar, qperp, gaps = [], [], {}
     for label in labels:
-        time = raw[label + "_time_ms"] * 0.001
-        q = raw[label + "_q_parallel_W_m2"]
+        time, q, _ = probe_data[label]
         valid = np.isfinite(q) & (q >= 0)
         time, q = time[valid], q[valid]
         heated = q > 0
@@ -604,7 +627,7 @@ def prepare_west_shot_load(raw, geometry, dt=0.01):
         gaps[label]["zero_tail_filled_bin_count"] = int(zero_tail.sum())
         qpar.append(means[0])
         qperp.append(means[1])
-    rz = np.array([raw[k + "_RZ"] for k in labels])
+    rz = np.array([probe_data[k][2] for k in labels])
     coverage = probe_coverage(rz[:, 0], rz[:, 1], labels, 1.486, -1.249)
     parallel = interpolate_at_position(rz[:, 0], qpar, coverage, 1.486)
     perpendicular = interpolate_at_position(rz[:, 0], qperp, coverage, 1.486)
