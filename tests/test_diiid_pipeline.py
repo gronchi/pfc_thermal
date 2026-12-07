@@ -108,7 +108,10 @@ class FakeConnection:
 def fake_mds(monkeypatch, tmp_path):
     settings = tmp_path / "local_settings.py"
     settings.write_text('MDS_SERVER = "mock"\n')
+    monkeypatch.delenv("MDS_SERVER", raising=False)
+    monkeypatch.delenv("EFIT_TREE", raising=False)
     monkeypatch.setattr("pfc_thermal.diiid.configuration.SETTINGS_PATH", settings)
+    monkeypatch.setattr("pfc_thermal.diiid.configuration.USER_SETTINGS_PATH", tmp_path / "missing_user_settings.py")
     trees = {("LANGMUIR", SHOT): make_langmuir_tree(), ("EFIT01", SHOT): make_efit_tree()}
     module = types.ModuleType("MDSplus")
     module.Connection = lambda server: FakeConnection(server, trees)

@@ -428,8 +428,34 @@ def test_import_mdsplus_falls_back_to_mdsthin(monkeypatch):
 def test_missing_local_settings_warns_and_exits(tmp_path, monkeypatch):
     from pfc_thermal.diiid import configuration
 
+    monkeypatch.delenv("MDS_SERVER", raising=False)
+    monkeypatch.delenv("EFIT_TREE", raising=False)
     monkeypatch.setattr(configuration, "SETTINGS_PATH", tmp_path / "missing_local_settings.py")
+    monkeypatch.setattr(configuration, "USER_SETTINGS_PATH", tmp_path / "missing_user_settings.py")
     with pytest.warns(UserWarning, match="DIII-D MDSplus settings are missing"):
         with pytest.raises(SystemExit) as exc:
             configuration.load_settings()
     assert exc.value.code == 0
+
+
+def test_load_settings_env_and_user_home_fallback(tmp_path, monkeypatch):
+    from pfc_thermal.diiid import configuration
+
+    missing_repo = tmp_path / "missing_repo_settings.py"
+    user_file = tmp_path / "user_local_settings.py"
+    user_file.write_text('MDS_SERVER = "user.example"\nEFIT_TREE = "EFIT02"\n')
+
+    monkeypatch.delenv("MDS_SERVER", raising=False)
+    monkeypatch.delenv("EFIT_TREE", raising=False)
+    monkeypatch.setattr(configuration, "SETTINGS_PATH", missing_repo)
+    monkeypatch.setattr(configuration, "USER_SETTINGS_PATH", user_file)
+
+    s_user = configuration.load_settings()
+    assert s_user.server == "user.example"
+    assert s_user.efit_tree == "EFIT02"
+
+    monkeypatch.setenv("MDS_SERVER", "env.example")
+    monkeypatch.setenv("EFIT_TREE", "EFIT03")
+    s_env = configuration.load_settings()
+    assert s_env.server == "env.example"
+    assert s_env.efit_tree == "EFIT03"

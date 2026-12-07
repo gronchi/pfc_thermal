@@ -8,11 +8,18 @@ MDSplus Python client and access to the DIII-D data server.
 Connection settings
 -------------------
 
-Copy ``pfc_thermal/diiid/local_settings.example.py`` to
-``pfc_thermal/diiid/local_settings.py`` and set ``MDS_SERVER`` to a host you
-can reach. ``EFIT_TREE`` defaults to ``EFIT01``. The local settings file is
-excluded from version control; do not commit server-specific connection data.
-When it is missing, live-query commands stop with these setup instructions.
+Configure the MDSplus server in any of three ways (checked in order):
+
+1. Set the ``MDS_SERVER`` environment variable (and optionally ``EFIT_TREE``,
+   defaulting to ``EFIT01``).
+2. Copy ``pfc_thermal/diiid/local_settings.example.py`` to the git-ignored
+   ``pfc_thermal/diiid/local_settings.py``.
+3. Copy it to ``~/.config/pfc_thermal/local_settings.py`` outside the git
+   repository so it is never affected by ``git pull`` or fresh clones.
+
+Do not edit ``local_settings.example.py`` directly (it is tracked by git).
+When no configuration is found, live-query commands warn and exit cleanly with
+these setup instructions.
 
 The examples do not include measured shot snapshots. Live results are saved
 under the ignored ``examples/<example>/output/`` directory when an example needs to keep
