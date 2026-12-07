@@ -1,0 +1,45 @@
+# Python caches and test state
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Local environments and package builds
+.venv/
+.venv-cad/
+venv/
+build/
+dist/
+*.egg-info/
+*.egg
+
+# Local audit reports and reproduction outputs
+/audit/
+pfc_thermal/diiid/local_settings.py
+examples/**/shot_*_inputs.json
+
+# Temporary documentation and audit build files
+docs/_build/
+audit/build_tmp/
+audit/wheels/
+
+# Regenerable outputs from example scripts
+examples/*/output/
+
+# Local scratch calculations
+/scratch/
+/tmp/
+
+# Regenerable OpenFOAM results: meshes, time directories, logs, post-processing
+examples/openfoam_*/constant/polyMesh/
+examples/openfoam_*/postProcessing/
+examples/openfoam_*/postProcessing-dry-run/
+examples/openfoam_*/processor*/
+examples/openfoam_*/[1-9]*/
+examples/openfoam_*/0.[0-9]*/
+examples/openfoam_*/log.*
+
+# Regenerable DIII-D shot analysis outputs
+output_*/

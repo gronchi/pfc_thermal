@@ -1,0 +1,2 @@
+include _package_build.py
+exclude pfc_thermal/diiid/local_settings.py

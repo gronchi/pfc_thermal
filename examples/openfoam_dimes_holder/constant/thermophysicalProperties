@@ -1,0 +1,97 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| =========                 |                                                 |
+| \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox           |
+|  \\    /   O peration     | Version:  v2606                                 |
+|   \\  /    A nd           | Website:  www.openfoam.com                      |
+|    \\/     M anipulation  |                                                 |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "constant";
+    object      thermophysicalProperties;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+thermoType
+{
+    type            heSolidThermo;
+    mixture         pureZoneMixture;
+    transport       constIso;
+    thermo          hConst;
+    equationOfState rhoConst;
+    specie          specie;
+    energy          sensibleEnthalpy;
+}
+
+mixture
+{
+    none
+    {
+        specie
+        {
+            molWeight   183.84;
+        }
+        transport
+        {
+            kappa       135.0;
+        }
+        thermodynamics
+        {
+            Hf          0;
+            Cp          140.0;
+        }
+        equationOfState
+        {
+            rho         19300.0;
+        }
+    }
+
+    tungsten
+    {
+        specie
+        {
+            molWeight   183.84;
+        }
+        transport
+        {
+            kappa       135.0;
+        }
+        thermodynamics
+        {
+            Hf          0;
+            Cp          140.0;
+        }
+        equationOfState
+        {
+            rho         19300.0;
+        }
+    }
+
+    graphite
+    {
+        specie
+        {
+            molWeight   12.011;
+        }
+        transport
+        {
+            // ATJ Fine-grain Graphite
+            kappa       85.0;
+        }
+        thermodynamics
+        {
+            Hf          0;
+            // High heat capacity of graphite ~ 1200 J/(kg*K) at operating temps
+            Cp          1200.0;
+        }
+        equationOfState
+        {
+            rho         1800.0;
+        }
+    }
+}
+
+// ************************************************************************* //

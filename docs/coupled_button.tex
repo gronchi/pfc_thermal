@@ -1,0 +1,296 @@
+% Included after the original finite-volume/time-integration formulation.
+\section{Coupled stepped button and graphite head}\label{sec:head}
+\code{DiMESHeadGeometry} and \code{DiMESHeadSolver} are a separate, optional
+formulation for one W button in a thermally evolving graphite head. They are
+inspired by the geometry, heat-flux maps and temperature sections of Coburn
+et al.\cite{coburn2025}, including the roles of protrusion and shadowing.
+They do not reproduce the paper's seven-position assembly, measured loads,
+or Figure 10 temperatures.
+
+\subsection{Geometry, coordinate convention and parameters}
+Here $\zeta$ is height \emph{out of} the head, with graphite face $\zeta=0$.
+This differs from the original sample solver's positive-down depth $z$.
+Write $D_n$ for the neck diameter, $D_b$ for the body diameter, $H$ for total
+embedded depth, $\ell$ for lip depth, and $(x_c,y_c)$ for the button axis.
+With $s^2=(x-x_c)^2+(y-y_c)^2$, the solid button is
+\begin{equation}
+\Omega_W=\left\{s\leq D_b/2,\ -H\leq\zeta<-\ell\right\}
+\ \cup\ \left\{s\leq D_n/2,\ -\ell\leq\zeta\leq\zeta_t(y)\right\},
+\end{equation}
+where the inclined face and cap satisfy
+\begin{equation}
+\zeta_t(y)=\min\!\left[H_{\mathrm{cap}},\,
+ \max\!\left(0,(y-y_c+D_n/2)\tan\beta\right)\right].
+\end{equation}
+The actual central-section rise is
+$H_{\mathrm{rise}}=\min(H_{\mathrm{cap}},D_n\tan\beta)$.
+A shallow angle may not reach the cap within the neck diameter.
+\begin{center}
+\begin{tabular}{@{}lll@{}}\toprule
+Input & Default & Interpretation\\\midrule
+\code{sample_diameter} & 6 mm & Neck/exposed-face diameter $D_n$\\
+\code{sample_body_diameter} & 8 mm & Buried-body and rear diameter $D_b$\\
+\code{lip_depth} & 1.5 mm & Neck depth through graphite lip $\ell$\\
+\code{sample_depth} & 6 mm & Total embedded depth $H$\\
+\code{sample_body_depth} & 4.5 mm & Derived value $H-\ell$\\
+\code{tilt_deg} & $15^\circ$ & Incline $\beta$\\
+\code{protrusion} & 1.19 mm & Maximum cap height $H_{\mathrm{cap}}$\\\bottomrule
+\end{tabular}\end{center}
+The 6 mm embedded depth comprises 1.5 mm of neck and 4.5 mm of wider body;
+the inclined protrusion is above the graphite datum. The illustrative head is
+50 mm in diameter and 10 mm deep. Head dimensions and button offsets are
+configurable, not established hardware measurements. The annular shoulder
+against the underside of the lip has area
+\begin{equation}
+A_{\mathrm{lip}}=\frac{\pi}{4}(D_b^2-D_n^2)
+ =21.99\unit{mm^2}\quad\hbox{at the default dimensions}.
+\end{equation}
+\begin{figure}[ht]
+\centering\includegraphics[width=.96\linewidth,height=.64\textheight,keepaspectratio]{button_section.pdf}
+\caption{Parametric central section generated from \code{DiMESHeadGeometry}.
+The graphite is cropped to show the retaining lip. Rise is measured from the
+graphite plane to the actual cap height. Rear-support labels identify reduced
+thermal links; their solid dimensions are not specified or meshed.}
+\label{fig:button-section}
+\end{figure}
+
+\subsection{Perpendicular heat flux and optical shadow}
+The incoming straight-field direction is now
+$\widehat{\boldsymbol b}=(0,\cos\alpha_B,-\sin\alpha_B)$, because height is
+positive upward. At an exposed face with outward normal $\boldsymbol n$,
+\begin{equation}
+q_\perp=q_\parallel(t)\max(0,-\widehat{\boldsymbol b}\cdot\boldsymbol n)
+             \chi_{\mathrm{visible}}+q_{\mathrm{background}}.
+\end{equation}
+The plotted field is $q_\perp$ per unit \emph{actual surface area}, not the
+field-aligned input $q_\parallel$. The uniform optional background is independent
+of visibility and defaults to zero. Upstream ray tests against the circular
+capped ramp determine $\chi_{\mathrm{visible}}$. The protrusion therefore
+casts a shadow on downstream graphite. A horizontal surface behind a cap of
+height $h$ has a shadow length $h/\tan\alpha_B$ measured from the downstream rim.
+
+On an unshadowed ramp, $q_\perp=q_\parallel\sin(\alpha_B+\beta)$; on the flat
+graphite or cap, $q_\perp=q_\parallel\sin\alpha_B$. At the synthetic
+$q_\parallel=40\unit{MW\,m^{-2}}$, $\alpha_B=1.5^\circ$, $\beta=15^\circ$,
+these are 11.36 and 1.047 $\mathrm{MW\,m^{-2}}$, respectively.
+The exposed vertical rim can intercept a larger local normal flux.
+Chord or staircase wall-ray origins are projected onto the analytic cylinder
+and displaced slightly upstream to avoid false self-shadowing.
+Normals and areas remain those of each thermal mesh.
+
+This local optical model uses straight rays and a spatially uniform parallel
+load, optionally varying in time. It does not trace curved EFIT field lines or
+implement the paper's measured radial load variation. The richer profile
+classes available to the original sample solver are not currently wired into
+this coupled-head interface.
+
+\subsection{Side, lip and rear heat paths}
+Both W and graphite satisfy the same fixed-mass sensible-enthalpy energy
+equation. At a W--graphite interface the discrete conductance is
+\begin{equation}
+G_{ij}=\frac{A_{ij}}{d_W/k_W+1/h_c+d_C/k_C},\qquad
+P_{W\to C}=G_{ij}(T_W-T_C).
+\end{equation}
+The same power leaves W and enters graphite. Use \code{h_contact_side} in the
+original sample interface; use \code{h_side} and \code{h_lip} here. The head
+defaults are 750 $\mathrm{W\,m^{-2}\,K^{-1}}$, with omitted \code{h_lip}
+inheriting \code{h_side}. These are illustrative contact parameters, not a fit
+to this assembly. Zero conductance insulates the selected interface. The side
+model uses the embedded cylindrical surfaces; the lip model uses the horizontal
+annular shoulder. Contact pressure, clearance and solid deformation are not solved.
+There is no graphite floor beneath the button rear.
+
+\paragraph{Vacuum and ceramic support.}
+Vacuum gaps suppress gas convection; heat conduction through solids and thermal
+radiation remain\cite{nasathermal2026}. A ceramic touching the rear supplies
+a conductive path even when the assembly is in vacuum. A reduced series model is
+\begin{equation}
+G_c=\left[R_{Wc}+\frac{L_c}{k_c A_c}+R_{c\mathrm{mount}}\right]^{-1},
+\qquad Q_c=G_c(T_{\mathrm{rear}}-T_{\mathrm{support}}).
+\end{equation}
+Here $G_c$ is in W/K, each contact resistance $R$ is in K/W, and $k_c A_c/L_c$
+is the ceramic's one-dimensional bulk conductance. Ceramic type, dimensions,
+contact area, mounting temperature and interface resistance must be supplied.
+A ceramic is not automatically an adiabatic boundary.
+
+\code{RearSupport(name, conductance, temperature)} provides a constant total
+conductance to a prescribed temperature or temperature history. Multiple Ta,
+ceramic and thermocouple paths add independent powers. Rear-cell weights use
+their actual areas, so the specified total conductance is not multiplied by
+the number of cells. Example support conductances default to zero because the
+hardware parameters are unknown. The support reservoir is outside the solved
+W--graphite system: a link to a prescribed 300 K reservoir does not automatically
+heat the graphite head. A ceramic physically attached to the head would require
+a measured/modeled end temperature or an explicit conservative thermal link
+and ceramic energy storage.
+
+The current reduced rear law adds support conduction to full-rear radiation
+to \code{T_rear}. It does not mask individual ceramic contact footprints or
+exclude their covered area from radiation. This is an approximation when the
+contact area is appreciable. A detailed ceramic solid/contact-patch model would
+apply contact conduction on covered areas and radiation on exposed areas.
+If the ceramic diffusion time $L_c^2\rho_c c_{p,c}/k_c$ is comparable to the
+pulse duration, its transient temperature and heat capacity should also be
+resolved. That explicit ceramic extension is not implemented in the current
+Python or generated OpenFOAM example.
+
+\subsection{Discretization, solve and stored outputs}\label{sec:head-numerics}
+The head mesh uses Cartesian columns with center-inclusion circular masks,
+not the exact circle--cell measures of Figure~\ref{fig:finite-volume}.
+The upper and rear cells are clipped in height; layer boundaries include
+$\zeta=-H$, $-\ell$, and zero. \code{sample_spacing} grades fine transverse
+cells near the button into coarser outer graphite. \code{surface_dz} refines
+the protrusion and lip while retaining larger deep cells.
+All cell volumes, open-face overlaps, distances and rear weights use actual
+nonuniform dimensions. Two-point conduction on the clipped/graded geometry
+remains a spatial approximation.
+
+Backward Euler solves the cell power residual in enthalpy, with midpoint load
+sampling and temperature-dependent properties. The approximate Jacobian lags
+conductivity derivatives. Jacobi-preconditioned conjugate gradients use loose
+early corrections and tighten near convergence; the nonlinear acceptance remains
+an absolute cell-power residual below $10^{-7}\unit W$.
+There is no sparse direct fallback in this head solver. Optional PyAMG is a
+preconditioner choice; it does not change the converged physical residual and
+was slower on the reference 5 ms case. A failed linear or nonlinear solve raises
+an error. BLAS uses one thread by default to avoid oversubscription.
+Exact primitives integrate the built-in W and graphite heat capacities, including
+endpoint holds; other fits and latent-heat subclasses retain quadrature.
+Reusing the sparse graph structure avoids rebuilding its connectivity at every
+nonlinear iteration.
+
+\note{\textbf{Boundary-temperature distinction.} The head's boundary losses use
+the adjacent cell temperature. It does not solve equation~\eqref{eq:face} for
+each boundary face. All head temperature views, \code{temperatures} arrays,
+and \code{sample_peak} are cell-center quantities. They must not be labeled
+as reconstructed surface temperatures.}
+
+\code{time}, \code{sample_peak} and the energy histories retain every timestep.
+\code{snapshot_interval} can retain fewer 3D fields; \code{snapshot_times}
+then indexes the arrays in \code{temperatures}. Initial and final fields are
+retained. The signed global energy residual, in joules, is
+\begin{equation}
+\mathcal R_E=E_{\mathrm{in}}-E_{\mathrm{lost}}-\Delta E_{\mathrm{int}}.
+\end{equation}
+\code{energy_lost} includes radiation and rear support exchange; side/lip
+exchange is internal to the W--graphite system. Sensible heat only is used in
+this formulation: fusion, evaporation, vapor shielding and moving melt geometry
+from the original liquid-metal model are not available here.
+
+\subsection{Calling the parametric surface and controlling the mesh}
+Create the button once and pass it to both the drawing routine and the
+thermal solver. To sample its exposed surface directly, call
+\code{height_and_slope(x, y)} with scalar coordinates or arrays in meters.
+It returns height above the graphite plane and the dimensionless derivative
+$\partial\zeta_t/\partial y$. Use \code{sample_mask(x, y)} to distinguish the
+button footprint from the surrounding plane. Set \code{ramp_sign=-1} in the
+constructor to reverse the incline.
+\begin{lstlisting}
+from pfc_thermal import (
+    DiMESHeadGeometry, DiMESHeadSolver, RearSupport,
+    plot_button_section,
+)
+
+button = DiMESHeadGeometry(
+    sample_diameter_mm=6.0, sample_body_diameter_mm=8.0,
+    sample_depth_mm=6.0, lip_depth_mm=1.5,
+    tilt_deg=15, protrusion_mm=1.19,
+)
+plot_button_section(button, save_path="button_section.pdf")
+height_m, slope = button.height_and_slope(0.0, 0.0)
+head = DiMESHeadSolver(
+    button, spacing_mm=2.0, sample_spacing_mm=0.5,
+    dz_mm=0.5, surface_dz_mm=0.25,
+    h_side=750., h_lip=750.,
+    supports=[RearSupport("ceramic: unspecified G", 0.)],
+)
+result = head.solve(
+    t_total=0.04, dt=0.005, q_parallel=40e6,
+    alpha_deg=1.5, snapshot_interval=0.02,
+)
+print(result.sample_peak[-1])  # cell-center K
+print(result.energy_balance_error[-1])  # J
+\end{lstlisting}
+Here the outer transverse spacing is 2 mm and the button region uses
+0.5 mm. In depth, the bulk spacing is 0.5 mm and layers from the bottom
+of the lip to the cap use at most 0.25 mm. For a local refinement check,
+halve \code{sample_spacing} and \code{surface_dz}, rerun with the same load
+and time step, and compare the button peak and integrated incident energy.
+Run \path{examples/dimes_1_button/run.py} to draw and solve the same
+parametric geometry. The script accepts dimensions and spacings through its
+configuration constants in millimeters and converts them to meters for the
+solver. Set \code{INTERACTIVE_SECTION} for geometry sliders,
+\code{INTERACTIVE_3D} for a rotatable PyVista view and \code{EXPORT_HTML}
+for browser output. The section, geometry JSON and final field snapshot
+are written to the example's output directory.
+
+\subsection{Synchronized OpenFOAM case and comparison limits}
+The generator \path{examples/openfoam_single_button/run.py} shares the geometry
+JSON. It builds Gmsh/OpenCASCADE cylinders, inclined cutting plane, cap and
+holder lip.
+The conforming tetrahedral mesh has W and graphite cell zones, paired mapped
+side/lip contacts, and an open cavity below the free rear face.
+Perpendicular face flux is calculated with the shared optical model, stored
+as \code{qPerp}, and gated by the heating pulse. Radiation and lumped rear
+conductances follow the generated inputs. The case targets OpenCFD
+\code{solidFoam}, exercised with native v2606 on Windows.
+
+For the comparison, both codes use the following \emph{constant} properties:
+\begin{center}\small
+\begin{tabular}{@{}lrrrr@{}}\toprule
+Material & $\rho$ [kg/m$^3$] & $k$ [W/(m K)] & $c_p$ [J/(kg K)] & $\epsilon$\\\midrule
+W & 19300 & 135 & 140 & 0.25\\
+Graphite & 1800 & 85 & 1200 & 0.85\\\bottomrule
+\end{tabular}\end{center}
+These are not the default temperature-dependent Python fits. Material injection
+through \code{sample_material} and \code{holder_material} makes the controls
+explicit. Comparisons use volume-mean cell temperatures, report per-material
+incident powers, and retain geometry/properties in \code{case_manifest.json}.
+
+A short 0.04 s heating/cooling check on a 51,632-cell OpenFOAM mesh differed
+from the 115,190-cell Python result by at most 0.23 K in W mean and 0.0028 K
+in graphite mean. The meshes applied 311.1 W and 322.6 W to W, respectively;
+normal/area and optical quadrature differences remain. This is a functional
+check, not a converged cross-code or experimental validation.
+Standard \code{checkMesh -allTopology} passed. Extended \code{-allGeometry}
+flagged 10 thin leading-rim cells below its determinant threshold and 6 low
+interpolation-weight faces. \code{--strict-mesh} requires these additional
+checks and stops on failure. The sharp-rim quality limit remains unresolved;
+it should not be hidden by the short temperature agreement.
+
+Install \code{.[openfoam]} for Gmsh. A short runnable case is:
+\begin{lstlisting}[language={}]
+python examples/openfoam_single_button/run.py --duration 0.02
+    --pulse-time 0.02 --case examples/openfoam_single_button/output/short
+    --run --compare
+\end{lstlisting}
+Enter the command on one line. A fresh case directory is required for changed
+geometry or physics; \code{--reuse} reruns an unchanged generated case.
+The rectangular holder example and its earlier agreement figures remain a
+separate historical verification fixture. See
+\path{examples/openfoam_single_button/README.md} for boundary details. Run
+\path{examples/openfoam_single_button/run.py} with \code{--help} for parameters.
+
+\subsection{Refinement, timing and interpretation}
+Run \code{examples/head_refinement/run.py} for separate spatial and time
+sensitivity checks. Circular masks, exposed-wall flux, lip area and sample
+volume must be checked along with temperature. Earlier refinement tables and
+saved fields predate the wall-ray-origin correction; they are historical, not
+updated predictions for the corrected model.
+
+Timing depends on material models, mesh, duration and output. The matched
+constant-property 0.04 s / 5 ms check took about 2.76 s for the Python solve
+plus 3.33 s for Python meshing, versus a rounded 2 s OpenFOAM solver clock
+time excluding CAD/mesh generation. These runs used different meshes and
+cannot establish equal-accuracy performance. A separate pre-correction,
+temperature-dependent 0.1 s Python benchmark decreased from 80.8 s to 16.7 s
+after exact material integrals and sparse-solve optimizations, without a
+significant numerical temperature change for that reference.
+Six-second runtime estimates are extrapolations, not completed six-second
+measurements. \code{examples/solver_speed/run.py} records current timings.
+
+At 115,190 cells and 5 ms steps, retaining all fields for six seconds requires
+about 1.1 GB for raw temperature arrays. Saving a field every 50 ms reduces
+that to about 112 MB while retaining all scalar histories. This storage choice
+does not change the integration timestep or resolve an under-sampled ELM.
+\clearpage

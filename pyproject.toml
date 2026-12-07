@@ -1,0 +1,56 @@
+[build-system]
+requires = ["setuptools>=77.0.3"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pfc-thermal"
+dynamic = ["version"]
+description = "Transient thermal modeling of plasma-facing samples and holders"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "G. Ronchi" }]
+requires-python = ">=3.9"
+dependencies = [
+    "numpy>=1.20",
+    "scipy>=1.12",
+    "matplotlib>=3.4",
+    "pandas>=1.3",
+    "threadpoolctl>=3.1"
+]
+
+[project.optional-dependencies]
+docs = ["sphinx>=7", "sphinx-rtd-theme>=2"]
+openfoam = ["gmsh>=4.12"]
+cad = ["gmsh>=4.12", "meshio>=5.3", "cadquery>=2.8; python_version >= '3.11'"]
+accelerate = ["pyamg>=5.2"]
+render = ["pyvista>=0.44"]
+render-web = ["pyvista[jupyter]>=0.44", "nest_asyncio2>=1.6"]
+dev = [
+    "pytest>=7.0"
+]
+# DIII-D data access for pfc_thermal.diiid; MDSplus is often installed from the MDSplus
+# distribution instead of pip.
+diiid = [
+    "mdsplus"
+]
+
+[project.scripts]
+pfc-diiid-fetch-langmuir = "pfc_thermal.diiid.diagnostics.langmuir:main"
+pfc-diiid-fetch-efit = "pfc_thermal.diiid.diagnostics.efit:main"
+pfc-diiid-fetch-profile = "pfc_thermal.diiid.fetch_dimes_profile:main"
+pfc-diiid-analyze-shot = "pfc_thermal.diiid.analyze_shot:main"
+pfc-diiid-run-shot-thermal = "pfc_thermal.diiid.run_shot_thermal:main"
+
+[tool.setuptools.packages.find]
+include = ["pfc_thermal*"]
+
+[tool.setuptools.dynamic]
+version = {attr = "pfc_thermal.__version__"}
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.setuptools.cmdclass]
+build_py = "_package_build.BuildPy"

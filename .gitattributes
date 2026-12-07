@@ -1,0 +1,2 @@
+*.pdf binary
+examples/openfoam_*/Allrun text eol=lf

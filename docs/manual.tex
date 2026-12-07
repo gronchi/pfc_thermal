@@ -1,0 +1,1463 @@
+% Build with: python docs/build_manual.py
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern,microtype}
+\usepackage[margin=23mm,headheight=15pt]{geometry}
+\usepackage{amsmath,amssymb,graphicx,booktabs,tabularx,array}
+\usepackage{xcolor,fancyhdr,listings,enumitem}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage[backend=biber,style=numeric,sorting=none,maxbibnames=6]{biblatex}
+\addbibresource{references.bib}
+\definecolor{ink}{HTML}{17324D}
+\definecolor{teal}{HTML}{087F8C}
+\definecolor{pale}{HTML}{E6F1F4}
+\usepackage[colorlinks=true,linkcolor=teal,citecolor=teal,urlcolor=teal]{hyperref}
+\hypersetup{pdftitle={PFC Thermal User Guide},pdfauthor={G. Ronchi}}
+\graphicspath{{figures/}}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\dd}{\mathrm{d}}
+\newcommand{\unit}[1]{\,\mathrm{#1}}
+\newcommand{\note}[1]{\par\smallskip\noindent\colorbox{pale}{\parbox{\dimexpr\linewidth-2\fboxsep}{\small #1}}\par\smallskip}
+\numberwithin{equation}{section}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{.45em}
+\setlength{\emergencystretch}{2em}
+\renewcommand{\arraystretch}{1.18}
+\setlist{nosep,leftmargin=*}
+\lstset{language=Python,basicstyle=\ttfamily\small,keywordstyle=\color{teal},
+  commentstyle=\color{gray},stringstyle=\color{ink},backgroundcolor=\color{pale},
+  frame=none,columns=fullflexible,keepspaces=true,showstringspaces=false,
+  breaklines=true,xleftmargin=7pt,xrightmargin=7pt,aboveskip=9pt,belowskip=9pt}
+\pagestyle{fancy}\fancyhf{}
+\fancyhead[L]{\small\color{ink}PFC Thermal}
+\fancyhead[R]{\small User guide}
+\fancyfoot[L]{\small\color{gray}Model equations, implementation, and use}
+\fancyfoot[R]{\small\thepage}
+\renewcommand{\headrulewidth}{.4pt}
+
+\begin{document}
+\begin{titlepage}
+\color{ink}
+\vspace*{18mm}
+{\large\sffamily PLASMA-FACING COMPONENTS\par}
+\vspace{8mm}
+{\Huge\bfseries PFC Thermal\par}
+\vspace{3mm}
+{\LARGE Thermal model and user guide\par}
+\vspace{8mm}
+{\large Transient heat transport in tiles, buttons and material coupons\par}
+\vspace{12mm}
+{\color{teal}\rule{\linewidth}{1.3pt}}
+\vspace{6mm}
+\begin{tabular}{@{}ll}
+Author & G. Ronchi\\
+Documentation revision & 6 December 2026\\
+Package & \code{pfc-thermal}, version 0.1.0\\
+Implementation & Python 3D finite volumes, local 1D column, CAD tetrahedral\\
+& finite elements, OpenFOAM case
+\end{tabular}
+
+\vspace{12mm}
+This guide describes transient heat conduction in plasma-facing samples.
+The models transport enthalpy on a fixed mesh. An incident surface load can
+come from an infrared (IR) heat-flux reconstruction, a prescribed array, or
+probe measurements projected along the magnetic field. The sample model
+solves an extruded solid against a prescribed holder temperature. Its
+liquid-metal extension includes regularized melting, evaporation, empirical
+vapor shielding, cavity back-pressure and a capillary dryout diagnostic.
+Liquid flow, moving interfaces and heat transfer after dryout lie outside
+this formulation.
+
+The coupled-head model resolves sensible heating of a stepped button and its
+graphite holder, including the inclined top and geometric shadowing. Rear
+supports exchange heat through conductances to prescribed reservoirs.
+The CAD backend meshes STEP assemblies with tetrahedra and solves either an
+insert against a prescribed holder or the full assembly with explicit face laws.
+\vfill
+\small
+Sources: \code{pfc_thermal/}. Verification: \code{tests/}.\\
+Build this PDF and its vector diagrams with \code{python docs/build_manual.py}.
+\end{titlepage}
+
+\begingroup\small\setlength{\parskip}{0pt}\tableofcontents\endgroup
+\clearpage
+
+\section{Six-step simulation workflow}\label{sec:workflow}
+Most example scripts follow these six stages. The one-button example
+(\path{examples/dimes_1_button/run.py}) uses a prescribed pulse. The
+seven-button CAD example (\path{examples/dimes_7_buttons_cad/run.py})
+uses measured probe and magnetic-field histories.
+
+\begin{enumerate}[leftmargin=*,itemsep=.6em]\raggedright
+\item \textbf{Configuration (constants).}
+At the top of the script, set the output directory, shot number and time
+or pulse duration, timestep \code{dt}, initial and boundary temperatures,
+mesh sizes, and plotting or export options.
+
+\item \textbf{Geometry, materials \& mesh.}
+Choose \code{SampleGeometry} for an extruded sample, \code{DiMESHeadGeometry}
+for one button, \code{hexagonal_button_layout} with \code{DiMESMultiButtonGeometry}
+for a seven-button head, or \code{WestSampleGeometry} for WEST inserts.
+Assign materials such as \code{Tungsten}, \code{Graphite}, \code{Lithium},
+or the composite material key \code{"cps_w_lithium"}.
+Use \code{PFCSimulation} or \code{DiMESHeadSolver} for structured finite volumes.
+For CAD, \code{load_or_mesh_assembly} can load an existing mesh or call a
+CadQuery geometry builder and mesh the resulting assembly with Gmsh.
+
+\item \textbf{Physics \& boundary conditions.}
+Set side and lip contact with \code{h_side} and \code{h_lip} on the coupled
+head, or \code{h_contact} on the sample or CAD assembly. Set \code{T_vessel}
+for radiation. On \code{Solver3D}, choose \code{rear_bc="graphite"} or
+\code{rear_bc="vacuum"}. For the sample model, enable gap closure if needed.
+Liquid-metal runs can also enable \code{evaporation}, \code{vapor_shielding}
+and the \code{divertlet} cavity.
+
+\item \textbf{Experimental data / heat load.}
+For a measured exposure, fetch a snapshot with \code{fetch_head_snapshot}
+or a cached probe and EFIT history with \code{fetch_shot_history}.
+Use \code{reconstruct_eich_profile} for a radial profile or
+\code{west_shot_load} to project a snapshot onto the WEST head.
+For a prescribed exposure, combine a \code{PlasmaHeatSource} with a
+\code{HeatFluxProfile}, load a time series with \code{load_langmuir_time_series},
+or pass an IR-derived or prescribed normal flux array to \code{sim.run}.
+
+\item \textbf{Compute.}
+Call \code{sim.run} for the 3D sample, \code{sim.run_1d} for a local column,
+or \code{solver.solve} for a coupled head or \code{CADAssemblySolver}.
+Check the peak temperatures and energy-balance residual over time.
+For a head result, save a field with \code{result.save_snapshot(path)}.
+A CAD assembly result also takes the solver as its second argument.
+
+\item \textbf{Visualize.}
+Inspect the geometry, plot temperature or evaporation histories, and compare
+the surface load with the heated regions. Section~\ref{sec:visualization}
+gives the Matplotlib and PyVista entry points for surface maps, interactive
+3D scenes, and radial or tangential sections.
+\end{enumerate}
+\clearpage
+
+\section{Governing problem}\label{sec:governing}
+The material stores specific enthalpy $h(T)$ and conducts heat with
+outward flux $\boldsymbol q$. The energy balance, initial temperature and
+surface boundary condition are
+\begin{align}
+\rho_0\frac{\partial h(T)}{\partial t}+\nabla\cdot\boldsymbol q&=0,
+&\boldsymbol q&=-k(T)\nabla T,\\
+T(\boldsymbol x,0)&=T_0,
+&\boldsymbol q\cdot\boldsymbol n&=q_{\mathrm{loss}}-q_{\mathrm{incident}}.
+\end{align}
+Here $\boldsymbol n$ is the outward unit normal and
+$\rho_0=\rho(T_0)$ is held fixed on the undeformed thermal mesh. Thus
+$\rho_0 c_{p,\mathrm{app}}\partial_tT=\nabla\cdot(k\nabla T)$,
+where $\dd h/\dd T=c_{p,\mathrm{app}}$ includes fusion only for
+\code{LiquidMetal} and \code{CPSComposite}. There is no volumetric source
+$\dot q$ and no advective term $\rho c_p\boldsymbol v\cdot\nabla T$.
+Temperature-dependent density remains available as a material property,
+but does not update thermal cell mass during a run. This is a fixed-density,
+fixed-geometry approximation, not a mass-conserving expansion calculation.
+
+At an ideal internal interface, temperature is continuous and the two
+outward heat fluxes sum to zero. With contact resistance, the transmitted
+flux is $q_{1\to2}=h_c(T_1-T_2)$ and
+$q_{2\to1}=-q_{1\to2}$. This is a flux transmitted across the interface,
+not a jump in the conserved flux. The original sample formulation solves one
+homogeneous material or one homogenized composite per sample; contact with
+the holder uses its prescribed temperature. The coupled-head formulation
+also solves the graphite energy equation (Section~\ref{sec:head}).
+The initial condition is uniform.
+Prescribing a reservoir temperature in a Robin law does not prescribe the
+sample-face temperature: the latter is solved from conduction and exchange.
+
+Sections~\ref{sec:geometry}--\ref{sec:time} develop the extruded sample
+model. Its local column resolves conduction in depth only. The coupled-head
+and CAD formulations are described in Sections~\ref{sec:head}
+and~\ref{sec:cad}. Two-dimensional sections and slices visualize geometry
+or a three-dimensional solution. The table identifies the temperature
+reported by each solver.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}p{.25\linewidth}XX@{}}\toprule
+Entry point & Domain and integration & Temperature outputs\\\midrule
+\code{PFCSimulation.run} / \code{Solver3D} &
+Extruded sample, circular cut cells or a rectangular prism; implicit backward
+Euler or subcycled explicit Euler. Holder temperature is prescribed. &
+Reconstructed boundary faces and volume cell centers.\\
+\code{PFCSimulation.run_1d} / \code{Solver1D} &
+Local depth column; lateral diffusion and side contact omitted. &
+Reconstructed top/bottom faces and depth cells.\\
+\code{DiMESHeadSolver} &
+Coupled stepped W button and graphite head; graded Cartesian cells, clipped
+upper cells and implicit backward Euler only. &
+Cell-center fields and peaks; no boundary-face reconstruction.\\
+\code{CADPartSolver} &
+One part of an imported STEP assembly on P1 tetrahedra; holder temperature
+prescribed. Implicit backward Euler. &
+Nodal temperatures; heated-face nodal maximum.\\
+\code{CADAssemblySolver} &
+Every part of a STEP assembly on one conformal tetrahedral mesh, coupled by
+bonded, contact and gap-radiation face laws; fixed-temperature faces. &
+Nodal temperatures per part; per-part maxima.\\
+\code{solidFoam} generated case &
+Independent OpenCFD 3D case with conforming tetrahedra and mapped contacts;
+matched constant properties for cross-code checks. &
+Volume-mean cell temperatures in the comparison.\\\bottomrule
+\end{tabularx}\end{center}
+\clearpage
+
+\section{Sample geometry and coordinates}\label{sec:geometry}
+This section describes \code{SampleGeometry} and the original sample/column
+solvers. The coupled stepped button uses different geometry and a positive-up
+height coordinate (Section~\ref{sec:head}).
+The original sample is centered on the divertor floor at $(x,y)=(0,0)$.
+The $x$ coordinate is radial, $y$ is toroidal, and $z$ is depth into the sample.
+The plasma-facing top is $z=0$ and the bottom is $z=H$; thus positive $z$ points
+\emph{downward} in side views. All geometry inputs are in meters.
+\begin{figure}[ht]
+\centering\includegraphics[width=\linewidth]{geometry_plan.pdf}
+\caption{Plan views of the supported thermal domains. The circle has diameter
+$D$; the rectangle has radial width $W$ and toroidal length $L$.
+Both are extruded through thickness $H$. Schematics are not to scale.}
+\end{figure}
+\begin{center}
+\begin{tabular}{@{}lll@{}}\toprule
+Quantity & Circular button & Rectangular coupon\\\midrule
+Plan domain & $x^2+y^2\leq R^2$ & $|x|\leq W/2,\ |y|\leq L/2$\\
+Top/bottom area & $\pi R^2$ & $WL$\\
+Side area & $2\pi RH$ & $2(W+L)H$\\
+Volume & $\pi R^2H$ & $WLH$\\\bottomrule
+\end{tabular}
+\end{center}
+Use \code{cross_section="circular"} with \code{diameter}, or
+\code{cross_section="rectangular"} with \code{width} and \code{length}.
+The names \code{square}, \code{rectangular}, and \code{rectangle} select the
+same rectangular-domain implementation; a square has $W=L$.
+The high-level defaults are $D=25.4\unit{mm}$, $H=5\unit{mm}$, and
+\code{nx=31, ny=31, nz=20}.
+
+\subsection*{Circular cells and physical measures}
+A Cartesian grid partitions the cross-section. At the circle boundary, the code
+uses circle--rectangle intersection areas, their centroids, open internal faces,
+and actual circular arcs. Every cell with nonzero intersection area is active.
+Cell volume is its physical plan area times $\Delta z$.
+Consequently, surface averages, input power, stored energy, and side losses use
+physical areas and volumes instead of a staircase perimeter.
+Spatial loads are evaluated at physical area centroids. The regular plotting
+coordinates \code{X, Y} remain the Cartesian grid centers; they are not the
+cut-cell centroids. Internal cut-cell conduction uses a two-point approximation,
+so local temperature gradients still need mesh-convergence checks.
+\clearpage
+
+\section{Tilt and heat-flux projection}\label{sec:tilt}
+\textbf{Tilt is included in the applied heat flux.}
+The implementation assigns a local orientation $\beta(y)$ to the top load while
+solving conduction on the extruded domain in Section~\ref{sec:geometry}.
+The mesh thickness, top area, and conduction coordinates stay fixed.
+\begin{figure}[ht]
+\centering\includegraphics[width=\linewidth]{tilt_projection.pdf}
+\caption{Tilt sign convention and rooftop orientation map. Positive $\beta$
+faces into the incoming field and increases incidence. The sloping lines depict
+load orientations; the rectangular block depicts the thermal domain. Angles
+are exaggerated for readability.}
+\end{figure}
+In the toroidal--depth plane, take the incoming unit direction and outward
+local normal to be
+\begin{equation}
+\widehat{\boldsymbol b}=(0,\cos\alpha_B,\sin\alpha_B),\qquad
+\widehat{\boldsymbol n}=(0,-\sin\beta,-\cos\beta).
+\end{equation}
+Their projection gives $-\widehat{\boldsymbol b}\cdot\widehat{\boldsymbol n}
+=\sin(\alpha_B+\beta)$. For a dimensionless spatial profile $f(x,y)$,
+\begin{align}
+q_{\perp,\mathrm{raw}}(x,y,t)
+ &=q_\parallel(t)\max[0,\sin(\alpha_B+\beta(y))]f(x,y),\label{eq:raw}\\
+q_\perp(x,y,t)&=q_{\perp,\mathrm{raw}}(x,y,t).\label{eq:applied}
+\end{align}
+The implementation does not cap the applied heat flux. Resolve measured
+transients with a suitable timestep and mesh rather than clipping their energy.
+\begin{center}
+\begin{tabular}{@{}ll@{}}\toprule
+\code{bevel_type} & Orientation assigned to the load\\\midrule
+\code{flat} & $\beta=0$\\
+\code{uniform} & $\beta=\beta_0$, where $\beta_0=$ \code{toroidal_tilt_deg}\\
+\code{rooftop} & $\beta=+\beta_0$ for $y<0$; $\beta=-\beta_0$ for $y>0$\\\bottomrule
+\end{tabular}
+\end{center}
+For a rooftop with odd \code{ny}, the row of cells straddling the ridge $y=0$
+receives the area-weighted mean of the two orientations, so the load is
+symmetric about the ridge.
+For $\alpha_B=2^\circ$ and $\beta_0=5^\circ$, the incident-facing flux
+is $\sin7^\circ/\sin2^\circ\simeq3.49$ times the flat-floor flux.
+The other rooftop half has zero direct load in this projection.
+Clamping negative incidence is local optical shadowing; the code does not trace
+field lines to determine obstruction by neighboring structures.
+\clearpage
+
+\section{From plasma measurements to parallel heat flux}\label{sec:plasma}
+\subsection{Input units and probe orientation}
+\code{Jsat} is the positive magnitude of ion-saturation \emph{current density},
+in $\mathrm{A\,m^{-2}}$. Its normalization is explicit through
+\code{jsat_convention}. For \code{floor_normal}, a measured total current
+$I_{\mathrm{sat}}$ is divided by the physical floor area and:
+\begin{equation}
+J_{\mathrm{sat}}=\frac{I_{\mathrm{sat}}}{A_{\mathrm{probe}}},\qquad
+q_{\mathrm{probe}}=\gamma T_e J_{\mathrm{sat}},\qquad
+q_\parallel=\frac{q_{\mathrm{probe}}}{\sin\alpha_B}.\label{eq:probe}
+\end{equation}
+Here $T_e$ is the numerical electron temperature in eV. No additional elementary
+charge multiplies $T_eJ_{\mathrm{sat}}$: current density already contains charge.
+For \code{parallel}, $J_{\mathrm{sat}}$ is normalized to the field-aligned
+collection area and $q_\parallel=\gamma T_eJ_{\mathrm{sat}}$, without the
+$\sin\alpha_B$ division. The DIII-D \code{LANGMUIR} tree's \code{JSAT} is
+field-aligned and must use \code{jsat_convention="parallel"}. Omitting the
+argument retains the legacy floor-normal convention and emits a warning.
+The floor-normal conversion assumes that the probe normal corresponds to the
+flat floor used to define $\alpha_B$. The implementation floors the angle used
+in the \emph{probe-to-parallel division} at $0.05^\circ$ to avoid a singular
+denominator. That numerical guard does not establish validity at vanishing
+incidence.
+For example, $I_{\mathrm{sat}}=0.01\unit{A}$ through $1\unit{mm^2}$ gives
+$J_{\mathrm{sat}}=10^4\unit{A\,m^{-2}}$. At $T_e=10\unit{eV}$ and $\gamma=7$,
+the flat-floor heat flux is $0.7\unit{MW\,m^{-2}}$.
+A directly supplied \code{q_parallel} in $\mathrm{W\,m^{-2}}$ bypasses the
+probe conversion. Neither \code{Te_eV} nor \code{Jsat} is required when that
+field-aligned flux is known. The numerical values in the short example below
+are illustrative rather than measurements for a particular discharge.
+
+\subsection{Fixed and kinetic transmission factors}
+The default \code{sheath_model="fixed"} uses the supplied $\gamma$ (default 7).
+The recombination flag does not add a second contribution to a fixed $\gamma$.
+The optional \code{kinetic} mode implements this simplified sheath closure,
+using the framework discussed by Stangeby~\cite{stangeby2000}:
+\begin{align}
+\tau&=T_i/T_e,\qquad
+\widehat\phi=-\tfrac12\ln\!\left[\frac{2\pi m_e}{m_i}
+                  \frac{1+\tau}{(1-\delta_e)^2}\right],\\
+\gamma&=\tfrac52\tau+\frac{2}{1-\delta_e}+\widehat\phi+
+          \frac{E_{\mathrm{rec}}}{T_e}.
+\end{align}
+The defaults are deuterium, $\tau=1$, $\delta_e=0$, and
+$E_{\mathrm{rec}}=13.6\unit{eV}$. Disabling recombination sets the last term to
+zero. In this closure $T_e$ is floored at $0.1\unit{eV}$ and $\delta_e$ is clipped
+to $[0,0.9]$. These guards are numerical choices; the closure does not resolve
+magnetic presheath structure, detached-plasma transport, or kinetic distributions.
+
+\subsection{Density diagnostic}
+The Bohm-speed estimate and density inferred from the same normal current are
+\begin{equation}
+c_s=\sqrt{\frac{e(T_e+T_i)}{m_i}},\qquad
+n_{e,\mathrm{sheath}}=\frac{J_{\mathrm{sat}}}{e c_s\sin\alpha_B}.
+\end{equation}
+Unlike Eq.~\eqref{eq:probe}, the sound speed requires $e$ to convert eV to joules.
+\code{electron_density} with \code{current_is_parallel=True} omits the angular divisor
+for an already corrected current density. This is a sheath-edge estimate;
+no upstream-density or presheath correction is applied.
+\clearpage
+
+\section{Spatial profiles and time dependence}\label{sec:profiles}
+The scalar $q_\parallel(t)$ sets the amplitude, and $f(x,y)$ sets its spatial
+variation before projection and clipping. Built-in profiles vary in radial $x$;
+a custom callable may depend on both coordinates. Lengths are distances on the
+sample/divertor target. No magnetic flux-expansion mapping is performed.
+\begin{center}
+\begin{tabularx}{\linewidth}{@{}lX@{}}\toprule
+Profile & Definition and convention\\\midrule
+\code{uniform} & $f=1$.\\
+\code{gaussian} & $f=\exp[-(x-x_{\mathrm{peak}})^2/(2\sigma_x^2)]$. The parameter \code{sigma} is a standard deviation.\\
+\code{sol_exponential} & For $x\geq x_{\mathrm{sep}}$, $f=\exp[-(x-x_{\mathrm{sep}})/\lambda_q]$. On the private-flux side it is 1, or $\exp[(x-x_{\mathrm{sep}})/\lambda_{\mathrm{pfr}}]$ if that length is supplied.\\
+\code{eich} & Gaussian convolution of an exponential; normalized to its continuous peak, as below.\\
+\code{InterpolatedProfile} & Experimental radial samples normalized to their largest input value. Endpoint values are held outside the supplied range; negative interpolation values are clipped to zero.\\
+\code{SpatioTemporalProfile} & Measured factor $f(x,t)$, bilinear in $x$ and $t$ and held constant outside both ranges. \code{load_spatiotemporal_profile} builds it from a $q_\parallel(x,t)$ table normalized at a reference position, for a source that carries $q_\parallel(t)$ at that position.\\
+Custom callable & Returns the desired dimensionless factor $f(x)$ or $f(x,y)$. The caller controls its normalization.\\\bottomrule
+\end{tabularx}
+\end{center}
+\subsection{Eich profile}
+Using target-plane lengths $S$ and $\lambda_q$, the implemented shape follows
+the exponential--Gaussian form used in divertor heat-flux analysis~\cite{eich2013}:
+\begin{align}
+u&=\frac{x-x_{\mathrm{sep}}}{S},\qquad c=\frac{S}{2\lambda_q},\\
+g(u)&=\tfrac12\exp(c^2-2cu)\operatorname{erfc}(c-u),\\
+f(x)&=\frac{g(u)+b}{\max_{u\in\mathbb R}g(u)+b},\qquad b=\code{q_bg_ratio}.
+\end{align}
+The normalization uses the continuous peak, not the largest value on the chosen
+mesh. To avoid overflow and cancellation, the code evaluates
+\begin{equation}
+g(u)=\begin{cases}
+\tfrac12 e^{-u^2}\operatorname{erfcx}(c-u),&u\leq c,\\
+\tfrac12 e^{c(c-2u)}\operatorname{erfc}(c-u),&u>c.
+\end{cases}
+\end{equation}
+Both lengths must be positive. Here $S$ is the spreading parameter in this
+formula, not the Gaussian-profile parameter \code{sigma}.
+\subsection{Temporal source}
+\code{PlasmaHeatSource} supports steady loading, a rectangular pulse, a
+trapezoid with linear ramps, and a sampled time series. Series values are linearly
+interpolated and are zero outside the supplied time interval. Input times must
+be finite and strictly increasing.
+The implicit solver samples forcing at each step midpoint; explicit substeps
+sample at their starts. Neither time integration scheme automatically resolves
+an arbitrarily short pulse. Choose \code{dt} to resolve source transitions and
+repeat with a smaller step. A series source may also carry a grazing-angle
+history \code{alpha_B_array} on the same times; $\alpha_B(t)$ is then linearly
+interpolated and replaces the constant angle in Eq.~\eqref{eq:raw}. If
+\code{plasma_source} is supplied to \code{PFCSimulation}, its own angle and
+waveform take precedence.
+\clearpage
+
+\section{Thermal boundaries and graphite contact}\label{sec:boundary}
+These laws describe the original sample and column solvers. Coupled graphite
+and rear supports are specified separately in Section~\ref{sec:head}.
+Boundary losses are positive outward. Temperatures in radiation laws are
+absolute kelvin, and the boundary temperature $T_f$ is reconstructed at the
+physical face (Section~\ref{sec:fvm}). Let
+$\sigma_{\mathrm{SB}}=5.670374419\times10^{-8}\unit{W\,m^{-2}\,K^{-4}}$.
+\begin{figure}[ht]
+\centering\includegraphics[width=.94\linewidth]{thermal_boundaries.pdf}
+\caption{Heat exchange in a toroidal--depth section. The holder and vessel are
+prescribed-temperature reservoirs. The drawn clearance is illustrative; the
+thermal mesh remains fixed when the gap-contact model is enabled.}
+\end{figure}
+\vspace{-2mm}
+\begin{align}
+q_{\mathrm{loss,top}}&=\epsilon_s(T_f)\sigma_{\mathrm{SB}}
+             (T_f^4-T_{\mathrm{vessel}}^4),\\
+q_{\mathrm{loss},j}&=\epsilon_{\mathrm{eff}}(T_f)\sigma_{\mathrm{SB}}
+             (T_f^4-T_g^4)+h_j(T_f-T_g),\quad j\in\{\mathrm{side,bottom}\},\\
+\epsilon_{\mathrm{eff}}&=\frac{\epsilon_s\epsilon_g}
+                         {\epsilon_s+\epsilon_g-\epsilon_s\epsilon_g}.
+\end{align}
+If the denominator is zero, the exchange factor is zero.
+This is a diffuse-gray, close-gap/equal-area approximation, not a general
+radiative enclosure calculation with separate view factors. Radiation and
+contact reverse sign if the surroundings are hotter than the face.
+For two diffuse-gray surfaces, the exchange per unit sample area is
+\begin{equation}
+q_{1\to2}=\frac{\sigma_{\mathrm{SB}}(T_1^4-T_2^4)}
+{(1-\epsilon_1)/\epsilon_1+1/F_{12}
+ +(A_1/A_2)(1-\epsilon_2)/\epsilon_2}.
+\end{equation}
+Our gap factor is the special case $F_{12}=1$, $A_1=A_2$.
+It is an exchange factor, not a geometric view factor. For a small convex
+sample in a large isothermal enclosure, $F_{12}=1$ and $A_1/A_2\to0$
+instead give the top law $q=\epsilon_1\sigma_{\mathrm{SB}}(T_1^4-T_2^4)$.
+For example, $\epsilon_1=0.4$, $\epsilon_2=0.85$ give gap exchange factor
+0.373626, versus 0.4 in that large-enclosure limit (6.59\% less flux).
+A recessed target seeing hot baffles, an aperture, and several wall
+temperatures requires separate irradiation or enclosure radiosities;
+the current cavity particle balance supplies neither. The two-surface
+formula alone does not close an enclosure with additional visible surfaces.
+Top incident power is $A_fq_\perp$; there is no incident source on the other faces.
+Defaults are $T_g=T_{\mathrm{vessel}}=300\unit K$, $\epsilon_g=0.85$, and
+$h_{\mathrm{side}}=h_{\mathrm{bottom}}=0$.
+These top-loss equations describe the solid baseline. With the liquid-metal
+extension, evaporation adds a surface sink and vapor shielding reduces the
+projected incident load, as specified in Section~\ref{sec:liquid}.
+\code{h_contact} sets both coefficients; the separate side and bottom arguments
+allow distinct values. Conductance is in $\mathrm{W\,m^{-2}\,K^{-1}}$.
+\code{T_graphite} and \code{T_vessel} accept a constant or a callable of time
+in seconds. A constant holder temperature ignores holder heating by the plasma
+and by the sample. In the coupled OpenFOAM holder example
+(\code{examples/openfoam_dimes_holder}), a fixed $300\unit K$ holder makes the
+sample $103\unit K$ colder at the end of a $4.2\unit s$, $7.3\unit{MW\,m^{-2}}$
+pulse and $178\unit K$ colder after $10\unit s$. Supplying the holder history
+from that case reproduces its sample temperatures to within $1.3\unit K$.
+
+\subsection*{Optional expansion-dependent side contact}
+With \code{gap_closure=True}, a volume-mean temperature $\overline T$ controls
+\begin{equation}
+\delta=\delta_0-R_{\mathrm{eff}}\alpha_L(\overline T)
+              \max(\overline T-T_{\mathrm{ref}},0),\qquad
+h_{\mathrm{side}}=h_{\mathrm{base}}+
+          \frac{h_{\mathrm{closed}}}{1+\exp(\delta/r)}.
+\end{equation}
+Here $R_{\mathrm{eff}}=R$ for a circle and $W/2$ for a rectangle. Defaults are
+$\delta_0=100\unit{\mu m}$, $r=10\unit{\mu m}$, and
+$h_{\mathrm{closed}}=1500\unit{W\,m^{-2}\,K^{-1}}$; the high-level reference
+temperature is $T_g$. At zero clearance the added conductance is half its
+asymptotic value. This single-clearance approximation does not solve contact
+pressure, holder expansion, directional rectangular expansion, or solid deformation.
+\clearpage
+
+\section{Material properties and validity}\label{sec:materials}
+Temperature-dependent conductivity $k$ and specific heat $c_p$ enter the
+transport and sensible enthalpy. The code fixes each cell's mass at its initial
+value, $m_i=\rho(T_0)V_i$. Emissivity is evaluated at boundary-face temperature.
+Custom material functions must return physically admissible properties over the
+entire simulated range.
+\subsection{Tungsten}
+Solid-state $k$ and $c_p$ follow the recommendations compiled by
+Tolias~\cite{tolias2017}. With $T$ in kelvin and $k$ in
+$\mathrm{W\,m^{-1}\,K^{-1}}$,
+\begin{equation}
+k(T)=149.441-0.045466T+13.193\times10^{-6}T^2
+      -1.484\times10^{-9}T^3+\frac{3.866\times10^6}{T^2}.
+\end{equation}
+The molar heat capacity $C_{p,m}$, in $\mathrm{J\,mol^{-1}\,K^{-1}}$, is
+\begin{equation}
+C_{p,m}(T)=\begin{cases}
+\begin{aligned}
+21.868372+8.068661\times10^{-3}T-3.756196\times10^{-6}T^2\\
+{}+1.075862\times10^{-9}T^3+1.406637\times10^4/T^2
+\end{aligned}
+ &T\leq3080\unit K,\\[2pt]
+2.022+0.01315T,&T>3080\unit K.
+\end{cases}
+\end{equation}
+Convert using $c_p=C_{p,m}/0.18384$ to obtain $\mathrm{J\,kg^{-1}\,K^{-1}}$.
+Both correlations use $T$ clipped to $[300,3695]\unit K$.
+The melting threshold is $3695\unit K$.
+The model also uses $\rho=19300\unit{kg\,m^{-3}}$,
+$\alpha_L=4.5\times10^{-6}\unit{K^{-1}}$, and the engineering emissivity fit
+\begin{equation}
+\epsilon_s(T)=\operatorname{clip}[0.20+8\times10^{-5}(T-300),\,0.15,\,0.45].
+\end{equation}
+The emissivity and expansion choices are modeling inputs, not part of the
+cited conductivity/heat-capacity validation. Tungsten emissivity depends on
+surface condition; the \code{sample_emissivity} argument of
+\code{PFCSimulation} replaces the fit with a constant or a function of
+temperature.
+\subsection{Graphite}
+The heat capacity uses the Butland--Maddison fit tabulated by NIST~\cite{nistgraphite}:
+\begin{equation}
+\begin{split}
+c_p(T)=4184\bigg(&0.538657+9.11129\times10^{-6}T-\frac{90.2725}{T}
+-\frac{43449.3}{T^2}\\
+&+\frac{1.59309\times10^7}{T^3}-\frac{1.43688\times10^9}{T^4}\bigg).
+\end{split}
+\end{equation}
+The factor 4184 converts $\mathrm{cal\,g^{-1}\,K^{-1}}$ to
+$\mathrm{J\,kg^{-1}\,K^{-1}}$. Temperature is clipped to $[250,3000]\unit K$.
+Other graphite properties are engineering approximations:
+$\rho=1800\unit{kg\,m^{-3}}$, $\epsilon_s=0.85$,
+$\alpha_L=3\times10^{-6}\unit{K^{-1}}$, and
+$k=\max\{120[300/\max(T,100)]^{0.65},25\}$ in SI units.
+They do not resolve grade-dependent anisotropy.
+\note{\textbf{Range and phase limits.} Endpoint holds extend numerical evaluation,
+not physical validity. The graphite 3800 K threshold is a nominal sublimation
+diagnostic, not a vacuum melting point. Molybdenum, beryllium, CuCrZr, and 316L
+are also available, with approximate built-in fits. Check those fits for the
+specific material grade and temperature range. These solid-material definitions
+exclude latent heat. The separate \code{LiquidMetal} and \code{CPSComposite}
+classes include fusion enthalpy and optional evaporation
+(Section~\ref{sec:liquid}); none resolves liquid flow or a moving interface.}
+\clearpage
+
+\section{Finite volumes and boundary-face temperatures}\label{sec:fvm}
+This section and Figure~\ref{fig:finite-volume} describe the original
+\code{Solver3D}/\code{Solver1D} formulation. The coupled head shares the
+conservative cell energy equation, but uses a different boundary approximation
+and reports cell-center temperatures (Section~\ref{sec:head-numerics}).
+For each cell, define specific material enthalpy relative to $T_0$ as
+$h(T)-h(T_0)=\int_{T_0}^{T}c_p(\theta)\,\dd\theta$.
+Here $c_p$ is sensible heat capacity for the solid database and apparent heat
+capacity, including regularized fusion, for the liquid-metal classes.
+The semidiscrete energy balance is
+\begin{equation}
+m_i\frac{\dd h(T_i)}{\dd t}=P_i,\qquad
+P_i=\sum_jG_{ij}(T_j-T_i)+
+       \sum_{f\in i}A_f[q_{\mathrm{incident},f}-q_{\mathrm{loss},f}].\label{eq:power}
+\end{equation}
+The shared internal-face conductance is
+\begin{equation}
+G_{ij}=\frac{A_{ij}}{d_i/k(T_i)+d_j/k(T_j)}.
+\end{equation}
+$A_{ij}$ is the open face area; $d_i,d_j$ are cell-to-face distances.
+Each internal exchange enters the two neighboring cells with opposite signs,
+so internal conduction cancels in the global energy balance.
+This two-point law is exact for a linear temperature field with constant
+conductivity on an orthogonal grid. Circular cut-cell area centroids may
+have tangential offsets across Cartesian faces; no nonorthogonal gradient
+correction is applied. Accurate areas and exact global cancellation do not
+establish local flux accuracy there. In particular, a tangential linear
+temperature field can produce a spurious normal flux at cut-cell edges.
+Nonuniform circular cases need lateral mesh-refinement checks; a uniform
+depth-only slab does not test this issue. Temperature-dependent half-cell
+conductivities are also a spatial approximation, requiring refinement when
+$k$ varies strongly over a cell.
+\begin{figure}[ht]
+\centering\includegraphics[width=\linewidth]{finite_volume.pdf}
+\caption{Schematic of the original 3D cell-centered finite-volume method,
+shown in a 2D plan view and boundary section. Left: circular cut cells and area
+centroids. Right: face reconstruction across a half-cell conductive resistance,
+with outward net heat flow. No thermal simulation is run to draw this figure;
+the plan view does not represent a dedicated 2D thermal solver.}
+\label{fig:finite-volume}
+\end{figure}
+At a boundary, the solver closes the half-cell conduction resistance and the
+nonlinear boundary law simultaneously:
+\begin{equation}
+T_f-T_i+R_f[q_{\mathrm{loss}}(T_f)-q_{\mathrm{incident}}]=0,
+\qquad R_f=\frac{d_f}{k(T_i)}.\label{eq:face}
+\end{equation}
+A bracketed Newton iteration solves for $T_f$.
+Heating can make the plasma-facing face hotter than its cell center; cooling
+can make a boundary face colder. Using $T_i$ directly in a boundary diagnostic
+would omit this finite thermal resistance.
+Evaporation can cool the surface below both the cell and its radiation
+environment, so the top-face bracket allows such temperatures. With a cavity,
+the face temperatures and vapor balance are coupled as in
+Section~\ref{sec:liquid-coupling}.
+\note{\textbf{Reading temperatures.} Surface and bottom histories report reconstructed
+face temperatures. Full volume arrays report cell-center temperatures. These
+quantities converge toward one another as boundary-cell depth decreases, but
+are distinct at any finite mesh spacing. The initial record is the specified
+uniform initial condition.}
+\clearpage
+
+\section{Time integration and energy accounting}\label{sec:time}
+The options below apply to the original sample/column solvers. The coupled
+head offers implicit backward Euler only, with the distinctions in
+Section~\ref{sec:head-numerics}.
+\subsection{Implicit method: nonlinear backward Euler}
+For the applied load sampled at $t_{n+1/2}$, each step solves
+\begin{equation}
+\frac{m_i}{\Delta t}[h(T_i^{n+1})-h(T_i^n)]
+  =P_i(T^{n+1};q_\perp(t_{n+1/2})).\label{eq:be}
+\end{equation}
+The solver iterates the physical power residual, updating material properties,
+boundary faces, and gap contact. Conductivity and gap-conductance derivatives
+are lagged in the approximate Jacobian. Cavity feedback is also nonlocal;
+the diagonal boundary stiffness does not represent its full Jacobian.
+Linear solves use temperature
+\emph{increments}, with Jacobi-preconditioned conjugate gradients and a sparse
+direct fallback. Damping maintains positive temperature and reduces the residual.
+Failure to converge raises an error; reducing \code{dt} is the first remedy.
+Backward Euler is first-order in time. Stable or energy-conserving output can
+still have a substantial time-discretization error, especially during a fast
+ramp or pulse.
+\subsection{Explicit method: forward Euler in energy}
+The explicit method advances
+\begin{equation}
+h(T_i^{n+1})=h(T_i^n)+\frac{\Delta t_{\mathrm{sub}}}{m_i}P_i(T^n;q_\perp(t_n))
+\end{equation}
+and inverts enthalpy for temperature. State-dependent subcycling limits
+$\Delta t_{\mathrm{sub}}$ using $0.45\,m_ic_p/K_i$, where $K_i$ is the local
+conductive/boundary-loss stiffness. An additional limiter restricts the estimated
+relative temperature change to 5\% per substep. Small cut cells may force very
+short explicit steps. The method remains explicit and does not switch silently
+to implicit integration. Stability limits alone do not guarantee that a short
+source event is sampled.
+The enthalpy inversion uses a bracketed Newton solve to handle increments that
+cross the melting interval. Transient cavities impose an additional relaxation
+limit, described in Section~\ref{sec:liquid-coupling}.
+\subsection{Independent stored-energy calculation}
+Stored energy is computed from the final state relative to the initial state:
+\begin{equation}
+\Delta E_{\mathrm{int}}(t)=\sum_i m_i[h(T_i(t))-h(T_0)]
+ =\sum_i m_i\int_{T_0}^{T_i(t)}c_p(T)\,\dd T.
+\end{equation}
+Input and loss energies integrate face powers using the same time quadrature
+as the update: step-end losses and midpoint forcing for implicit steps;
+substep-start powers for explicit steps. Their signed closure residual is
+\begin{align}
+\mathcal R_E&=E_{\mathrm{in}}-E_{\mathrm{top}}-E_{\mathrm{graphite}}
+                      -\Delta E_{\mathrm{int}},\\
+E_{\mathrm{top}}&=E_{\mathrm{rad,top}}+E_{\mathrm{evap}}+E_{\mathrm{shield}},\\
+\eta_E&=100\frac{\mathcal R_E}
+ {\max(|E_{\mathrm{in}}|,\,|E_{\mathrm{top}}|+|E_{\mathrm{graphite}}|,
+       |\Delta E_{\mathrm{int}}|,\,10^{-12}\unit J)}.
+\end{align}
+Evaporation and shielding contributions vanish when disabled. Shielded energy
+is diverted before reaching the surface; it is an accounting deduction from
+the unattenuated incident load, not an additional surface-radiation flux.
+A small $\eta_E$ checks conservation of the discrete model. It does not establish
+mesh convergence, source resolution, or agreement with experimental temperature.
+\note{\textbf{Flux histories are diagnostics.} \code{q_plasma_history} records the
+instantaneous applied peak flux at output times. It includes profile and
+tilt. Integrating this peak history does not give total deposited energy for a
+nonuniform load, and its sampling times differ from the solver's energy quadrature.}
+\clearpage
+
+\input{coupled_button.tex}
+
+\input{cad_fem.tex}
+
+\section{Liquid metals and capillary porous systems}\label{sec:liquid}
+\subsection{What the extension represents}
+A capillary porous system (CPS) is a refractory matrix infiltrated with a
+liquid metal. The thermal solver treats the saturated matrix and metal as one
+effective material on the fixed domain. The extension supplies Li and Sn
+properties, melting enthalpy, an evaporation heat sink, optional vapor
+shielding, and a recessed-cavity neutral balance. A separate hydraulic
+diagnostic checks whether capillary supply can maintain a liquid overlayer.
+
+The material, surface, cavity, and hydraulic calculations share the reconstructed
+top-face temperature $T_s$. Evaporation produces vapor; cavity pressure
+suppresses evaporation; a density-based shielding closure uses the cavity's
+vapor inventory. All fluxes below are per physical target area, after the
+parallel-to-surface projection in Section~\ref{sec:tilt}.
+Use $M$ for molar mass in $\mathrm{kg\,mol^{-1}}$, $N_A$ for Avogadro's constant,
+and $m_a=M/N_A$ for atomic mass. Thus a mass flux $j$ in
+$\mathrm{kg\,m^{-2}\,s^{-1}}$ corresponds to an atom flux $jN_A/M$.
+
+\note{\textbf{Model limits.} This is a reduced thermal and neutral-transport
+model. It does not solve liquid advection, moving free surfaces, finite
+reservoir depletion, ionization, atomic line radiation, or a vapor energy
+equation. The cavity assumes molecular flow and absorbing cold walls.
+Shielding coefficients and mesh permeability require case-specific calibration.
+After diagnosed dryout, the calculation still uses saturated-CPS thermal
+properties; it does not predict bare-mesh heat transfer.}
+
+\subsection{Regularized melting and consistent enthalpy}
+The material classes distinguish sensible heat capacity $c_{p,s}$ from the
+apparent capacity used in time integration. With melting temperature $T_m$,
+half-width $w$, and $u=(T-T_m)/w$, define the regularized liquid fraction
+\begin{equation}
+f_\ell(T)=
+\begin{cases}
+0,&u\leq-1,\\
+\tfrac12+\tfrac34u-\tfrac14u^3,&-1<u<1,\\
+1,&u\geq1.
+\end{cases}
+\end{equation}
+For specific fusion latent heat $L_f$,
+\begin{align}
+h(T)-h(T_r)
+ &=\int_{T_r}^{T}c_{p,s}(\theta)\,\dd\theta
+       +L_f[f_\ell(T)-f_\ell(T_r)],\\
+c_{p,\mathrm{app}}(T)
+ &=c_{p,s}(T)+L_f\frac{\dd f_\ell}{\dd T},\\
+\frac{\dd f_\ell}{\dd T}
+ &=\begin{cases}
+ 3(1-u^2)/(4w),&|u|<1,\\
+ 0,&|u|\geq1.
+ \end{cases}
+\end{align}
+The finite width regularizes a pure-metal phase change for numerical integration;
+it is not a measured alloy melting range. Heat-capacity integration splits at
+$T_m-w$, $T_m$, and $T_m+w$. The integrated excess capacity equals $L_f$,
+and the same apparent capacity supplies the thermal Jacobian and explicit
+stability estimate.
+\begin{center}
+\begin{tabular}{@{}lrrrr@{}}\toprule
+Metal & $T_m$ [K] & $w$ [K] & $L_f$ [J/kg] & $L_v$ [J/kg]\\\midrule
+Li & 453.69 & 12 & $4.3\times10^5$ & $1.96\times10^7$\\
+Sn & 505.08 & 15 & $6.0\times10^4$ & $2.5\times10^6$\\\bottomrule
+\end{tabular}
+\end{center}
+$L_v$ is the constant vaporization latent heat used by the evaporation model.
+The constant latent heats and the built-in density, conductivity, sensible
+capacity, viscosity, surface tension, and emissivity are engineering inputs;
+they should be assessed for the temperature and surface state of interest.
+
+\subsection{Saturated CPS mixture properties}
+The input porosity $\varepsilon_0$ is the liquid volume fraction at the
+reference temperature $T_r=$ \code{reference_temperature} (default 300 K).
+The liquid mass fraction is fixed:
+\begin{equation}
+x_\ell=\frac{\varepsilon_0\rho_\ell(T_r)}
+ {(1-\varepsilon_0)\rho_m(T_r)+\varepsilon_0\rho_\ell(T_r)}.
+\end{equation}
+Subscripts $m,\ell$ denote matrix and infiltrant. Consistent with the fixed
+component masses and cell masses, the mixture uses
+\begin{align}
+h_{\mathrm{CPS}}(T)-h_{\mathrm{CPS}}(T_r)
+ &=(1-x_\ell)[h_m(T)-h_m(T_r)]
+       +x_\ell[h_\ell(T)-h_\ell(T_r)],\\
+c_{p,\mathrm{CPS}}(T)&=(1-x_\ell)c_{p,m}(T)+x_\ell c_{p,\ell,\mathrm{app}}(T),\\
+\rho_{\mathrm{CPS}}(T)^{-1}
+ &=(1-x_\ell)/\rho_m(T)+x_\ell/\rho_\ell(T).
+\end{align}
+In particular, the fusion contribution is weighted by liquid \emph{mass}
+fraction. The density relation assumes additive component specific volumes.
+As with other materials, thermal cell masses are evaluated at initialization
+and then held fixed.
+
+Conductivity closures use the prescribed reference porosity:
+\begin{align}
+k_{\parallel}&=(1-\varepsilon_0)k_m+\varepsilon_0 k_\ell,\\
+k_{\mathrm{series}}^{-1}
+ &=(1-\varepsilon_0)/k_m+\varepsilon_0/k_\ell,\\
+k_{\mathrm{Maxwell}}
+ &=k_m\frac{2k_m+k_\ell-2\varepsilon_0(k_m-k_\ell)}
+                 {2k_m+k_\ell+\varepsilon_0(k_m-k_\ell)},\\
+0&=(1-\varepsilon_0)\frac{k_m-k_{\mathrm{Br}}}{k_m+2k_{\mathrm{Br}}}
+       +\varepsilon_0\frac{k_\ell-k_{\mathrm{Br}}}{k_\ell+2k_{\mathrm{Br}}}.
+\end{align}
+The positive Bruggeman root is $k_{\mathrm{Br}}=(b+\sqrt{b^2+8k_mk_\ell})/4$,
+where $b=(2-3\varepsilon_0)k_m+(3\varepsilon_0-1)k_\ell$.
+The default \code{conductivity_model="maxwell"} assumes a continuous matrix
+with dispersed liquid inclusions. Select \code{parallel}, \code{series}, or
+\code{bruggeman} to assess closure sensitivity. These isotropic formulas
+do not resolve mesh contacts, anisotropy, or changing saturation.
+
+\subsection{Saturated vapor pressure and evaporation}
+The Li fit is the wide-range correlation in NIST TN 2273,
+Table 12~\cite{nistli2024}; the Sn fit is the NIST WebBook
+Antoine correlation from Stull~\cite{nistsn}:
+\begin{align}
+\ln\!\left(\frac{P_{\mathrm{sat,Li}}}{101325\unit{Pa}}\right)
+ &=12.976-\frac{18302}{T}-0.2239\ln T,
+       &&730\leq T\leq1970\unit K,\\
+\log_{10}\!\left(\frac{P_{\mathrm{sat,Sn}}}{10^5\unit{Pa}}\right)
+ &=6.59594-\frac{16866.811}{T+15.465},
+       &&1765\leq T\leq2543\unit K.
+\end{align}
+The numerical $T$ in these fits is in kelvin. NIST gives a 5\% expanded
+pressure uncertainty for the wide-range Li fit and a normal boiling
+temperature near 1617.2 K. At 2000 K the Sn fit gives about 1688 Pa.
+The material exposes \code{vapor_pressure_range} and
+\code{vapor_pressure_source}. Code evaluation outside the stated ranges
+is extrapolation, including below melting; it is not a validated solid
+sublimation correlation.
+
+For surface temperature $T_s$, prescribed neutral temperature $T_v$, vapor
+pressure $P_v$, and equal incoming/outgoing accommodation coefficient
+$0<\alpha_e\leq1$, the implemented Hertz--Knudsen approximation is
+\begin{align}
+j(T_s,P_v;T_v)
+ &=\alpha_e\sqrt{\frac{M}{2\pi R}}\,
+  \max\!\left(0,\frac{P_{\mathrm{sat}}(T_s)}{\sqrt{T_s}}
+                     -\frac{P_v}{\sqrt{T_v}}\right),\label{eq:evap}\\
+q_{\mathrm{evap}}&=jL_v.
+\end{align}
+For $T_v=T_s$, Eq.~\eqref{eq:evap} reduces to
+$j=\alpha_e\sqrt{M/(2\pi RT_s)}\max(0,P_{\mathrm{sat}}-P_v)$.
+For unequal temperatures, the zero-net-flux pressure is
+$P_v=P_{\mathrm{sat}}(T_s)\sqrt{T_v/T_s}$.
+The maximum clips condensation: supersaturated vapor does not deposit mass
+or release condensation heat on the target in this approximation.
+
+The boundary solver differentiates its complete loss numerically. For
+comparison, a vacuum fit $P_{\mathrm{sat}}=\exp(A-B/T_s)$ would give
+\begin{equation}
+\frac{\partial q_{\mathrm{evap}}}{\partial T_s}
+ =q_{\mathrm{evap}}\left(\frac{B}{T_s^2}-\frac{1}{2T_s}\right).
+\end{equation}
+For the implemented Li fit, the factor is
+$18302/T_s^2-(0.2239+1/2)/T_s$. A formula involving the molar gas constant
+and a specific latent heat requires the conversion $ML_v$ in J/mol.
+The numerical derivative also handles the actual back-pressure and active
+evaporation branch.
+
+\subsection{Vapor shielding and the surface energy balance}
+Let $q_0=q_\perp$ denote the unattenuated, projected incident heat flux.
+The shielding efficiency $0\leq\eta<1$ gives
+$q_{\mathrm{effective}}=(1-\eta)q_0$. The equivalent top-face equation is
+\begin{equation}
+T_s-T_i+R_f[q_{\mathrm{rad}}(T_s)+jL_v+\eta q_0-q_0]=0.
+\end{equation}
+The $\eta q_0$ term accounts for power removed from the incoming load.
+It must not also be subtracted from an already attenuated incident flux.
+Evaporation can strongly limit further temperature rise, but there is no
+universal locking temperature: the balance depends on incident power,
+conduction, radiation, back-pressure, and the chosen shielding closure.
+
+The default has no shielding. Two optional empirical closures are available:
+\begin{align}
+\eta_{\mathrm{sigmoid}}
+ &=\eta_{\max}\frac{j^p}{j^p+j_{\mathrm{crit}}^p},\quad p>0,\\
+\eta_{\mathrm{density}}
+ &=\eta_{\max}\left[1-\exp(-N_{\mathrm{col}}/N_{\mathrm{crit}})\right].
+\end{align}
+For \code{sigmoid}, defaults are $\eta_{\max}=0.75$,
+$j_{\mathrm{crit}}=2\times10^{-4}\unit{kg\,m^{-2}\,s^{-1}}$, and
+$p=2.5$. These values are illustrative, not a fit to Magnum-PSI or tokamak data.
+For \code{density} without a cavity,
+\begin{equation}
+N_{\mathrm{col}}=\frac{jN_A}{M}\frac{L_{\mathrm{cloud}}}{\bar v_s},
+\qquad \bar v_s=\sqrt{\frac{8RT_s}{\pi M}}.
+\end{equation}
+This is a steady residence-time estimate, not an evolved open-SOL vapor cloud.
+With a cavity, the density closure instead uses $N_{\mathrm{col}}=n_vH_c$,
+where $H_c$ is the recess depth and $n_v$ is the coupled neutral density.
+Thus even a small net evaporation rate can coexist with retained vapor.
+The density class defaults are $L_{\mathrm{cloud}}=0.02\unit m$ and
+$N_{\mathrm{crit}}=5\times10^{19}\unit{m^{-2}}$.
+Its standalone default $\eta_{\max}=0.80$ is overridden by the factory default
+0.75 when selected by string through \code{PFCSimulation}; set it explicitly
+in \code{vapor_shielding_kwargs} when comparing cases.
+
+\subsection{Divertlet cavity: particle balance and conductance}
+A cavity is a zero-dimensional neutral volume above the target, not a
+geometrically resolved recess in the thermal mesh.
+Its volume is $V_c=A_tH_c$, where $A_t$ is the target area. The gas is
+isothermal at \code{T_gas}; if omitted, it equals \code{T_wall} (default 450 K).
+The cold-wall temperature does not evolve or generate a re-emission source.
+For mean speed $\bar v_v=\sqrt{8RT_v/(\pi M)}$, the conductances are
+\begin{equation}
+C_a=\tfrac14A_a\bar v_v\mathcal K,\qquad
+C_w=\tfrac14A_wS\bar v_v,\qquad C=C_a+C_w .
+\end{equation}
+Here $C$ has units $\mathrm{m^3\,s^{-1}}$, $S$ is wall sticking probability,
+and $\mathcal K$ approximates aperture transmission. The implementation uses
+$\mathcal K=[1+H_c/(2\max(\sqrt{A_a},10^{-4}\unit m))]^{-1}$.
+This is a geometric estimate, not an exact Clausing solution for arbitrary
+necks. The default aperture area equals $A_t$; the default wall area is
+$2\sqrt{\pi A_t}H_c$, a circular-cup estimate. Supply measured areas for
+other geometries.
+
+The neutral density and ideal-gas pressure satisfy
+\begin{align}
+V_c\frac{\dd n_v}{\dd t}
+ &=\dot N_{\mathrm{src}}-Cn_v,\qquad
+\dot N_{\mathrm{src}}=\frac{A_tN_A}{M}\langle j\rangle_A,\label{eq:cavity}\\
+P_v&=n_vk_BT_v .
+\end{align}
+$\langle j\rangle_A$ is the physical-area-weighted mean of local evaporation.
+Wall condensation and escape remove atoms at $C_wn_v$ and $C_an_v$.
+Converting mass to atom number requires $N_A$; using $j/M$ alone gives moles.
+
+For a prescribed constant source over a standalone transient update,
+$n_\infty=\dot N_{\mathrm{src}}/C$ and $\tau=V_c/C$ give
+\begin{align}
+n_v(t+\Delta t)&=n_\infty+[n_v(t)-n_\infty]e^{-\Delta t/\tau},\\
+I_n&=\int_t^{t+\Delta t}n_v(s)\,\dd s
+=n_\infty\Delta t+[n_v(t)-n_\infty]\tau(1-e^{-\Delta t/\tau}),\\
+\Delta m_a&=m_aC_a I_n,\qquad \Delta m_w=m_aC_w I_n.
+\end{align}
+Integrating the density, rather than multiplying its final value by $\Delta t$,
+preserves mass during transients. For $C=0$, the transient equation is
+$n_v(t+\Delta t)=n_v(t)+\dot N_{\mathrm{src}}\Delta t/V_c$.
+
+\subsection{Coupling to accepted thermal steps}\label{sec:liquid-coupling}
+With \code{quasi_steady=True}, gas storage is neglected and
+$\dot N_{\mathrm{src}}=Cn_v$ is solved simultaneously with all top-face
+balances. The shared pressure is bracketed with a scalar root solve; each
+trial pressure reconstructs the faces and evaporation. Advancing pressure
+from the previous pressure's evaporation would introduce spurious oscillations.
+The resulting algebraic gas inventory is excluded from cumulative storage
+accounting. A sealed cavity requires transient mode.
+
+With \code{quasi_steady=False}, an implicit thermal step includes the
+backward-Euler gas balance
+\begin{equation}
+\frac{V_c}{\Delta t}(n_v^{n+1}-n_v^n)
+ =\frac{A_tN_A}{M}\langle j(T_s^{n+1},P_v^{n+1};T_v)\rangle_A-Cn_v^{n+1}.
+\end{equation}
+No mass or hydraulic state is committed during trial thermal iterations.
+After convergence, sink masses use $\Delta t\,m_aC_{a,w}n_v^{n+1}$, consistent
+with this discrete balance. In transient mode, target mass loss equals escaped
+mass plus wall-condensed mass plus the change of gas inventory $m_aV_cn_v$.
+
+Explicit thermal substeps use the current cavity pressure and analytically
+advance the gas for the frozen substep source. An additional limiter resolves
+escape and pressure-suppression relaxation:
+\begin{equation}
+\Delta t_{\mathrm{sub}}\leq
+\frac{0.2V_c}{C+(A_tN_A/M)k_BT_v
+             \langle-\partial j/\partial P_v\rangle_A}.
+\end{equation}
+The derivative is evaluated at fixed face temperatures. Step refinement is
+still required. Evaporation, shielding, mass, and dryout diagnostics use the
+same accepted substeps as the thermal energy. Independent runs reset the
+cavity and overlayer inventories.
+A local 1D run assumes its local evaporation flux represents the entire
+cavity floor; a nonuniform exposure needs the 3D calculation.
+
+\subsection{Capillary supply and local dryout}
+For pore radius $r_p$, surface tension $\gamma_s$, wetting angle $\theta$,
+liquid density $\rho_\ell$, viscosity $\mu$, permeability $\kappa$, refill
+length $L_w$, and transverse field $B$, the diagnostic uses
+\begin{align}
+\Delta P_{\mathrm{cap}}
+ &=\frac{2\gamma_s\max(\cos\theta,0)}{r_p},\\
+j_{\max}
+ &=\frac{\rho_\ell\Delta P_{\mathrm{cap}}}
+ {L_w(\mu/\kappa+\sigma_{\mathrm{el}}B^2c_w)} .
+\end{align}
+The second resistance term is a tunable Lorentz-drag estimate. The default
+conductivities are $3\times10^6\unit{S\,m^{-1}}$ for Li and
+$2\times10^6\unit{S\,m^{-1}}$ for Sn.
+The default permeability estimate is
+$\kappa=\varepsilon_0^3r_p^2/[37.5(1-\varepsilon_0)^2]$.
+These are engineering closures, not a resolved porous MHD solution.
+Contact angle, permeability, field orientation, and electrical current paths
+must represent the actual mesh. The code sets $j_{\max}=0$ at $T_s\leq T_m$.
+The method \code{critical_heat_flux} returns $j_{\max}L_v$, an evaporative
+supply limit rather than a general total incident critical heat flux.
+
+For an initially pure-liquid overlayer of thickness $h_f$,
+\begin{equation}
+\frac{\dd h_f}{\dd t}=-\frac{\max(0,j-j_{\max})}{\rho_\ell},
+\qquad h_f\geq0 .
+\end{equation}
+Porosity does not multiply the overlayer density. A porous depletion front
+would require a separate inventory proportional to $\varepsilon_0\rho_\ell$.
+The implemented overlayer only decreases; surplus supply does not thicken it.
+Each 3D top face has an independent depletion history. The reported dryout
+time is the earliest local depletion, interpolated within the accepted step.
+An initially zero overlayer is flagged only if evaporation exceeds supply.
+
+\subsection{When omitted transport matters}
+The hydraulic diagnostic tracks liquid supply without advecting its enthalpy. If liquid supplied at $T_{\mathrm{feed}}$
+is heated to $T_s$, a steady replacement flow can require the additional
+power per unit area
+\begin{equation}
+q_{\mathrm{feed}}=j_{\mathrm{feed}}
+ [h_\ell(T_s)-h_\ell(T_{\mathrm{feed}})].
+\end{equation}
+This term is not implemented. At fixed inventory with equal evaporation
+and supply, the associated total removal is approximately
+$j[L_v+h_\ell(T_s)-h_\ell(T_{\mathrm{feed}})]$, before other flow-energy
+terms. Using the current Li correlation, heating a 500 K feed to 1000 K
+requires $2.031\unit{MJ\,kg^{-1}}$, about 10.36\% of the specified $L_v$.
+This is a closure-sensitivity example, not a validated property measurement.
+For a finite evaporating inventory without refill, an open-system mass and
+energy balance and recession are needed instead. The current fixed thermal
+mass, latent surface sink, and overlayer diagnostic do not provide that model.
+
+Before interpreting a liquid-metal case, compare the expected
+$\mathrm{Pe}=\rho c_p U L/k$ and feed enthalpy power with conduction and
+incident power. Here $c_p$ is the relevant sensible heat capacity away
+from melting. For $\mathrm{Pe}$ of order unity, appreciable cold refill,
+or significant liquid depletion, resolve transport and saturation feedback.
+The thermal model continues to use saturated CPS properties and evaporation
+after diagnostic dryout, so post-dryout temperatures are not predictions
+of a depleted target. A wire mesh may also require directional conductivity
+even when liquid advection is small. Neither an isotropic mixture law nor
+an energy-closure residual tests these assumptions.
+
+\clearpage
+\section{Running a calculation}\label{sec:usage}
+Use Python 3.9 or newer. From the repository root, install with
+\code{python -m pip install -e .}. Runtime dependencies are NumPy, SciPy
+($\geq1.12$), Matplotlib, pandas, and \code{threadpoolctl}.
+\subsection{A short 3D example}
+This example uses a modest grid and short exposure to check setup.
+Choose duration and resolution for the intended experiment before interpreting
+its temperatures quantitatively.
+\begin{lstlisting}
+from pfc_thermal import PFCSimulation
+
+sim = PFCSimulation(
+    material="tungsten",
+    cross_section="circular",
+    diameter_mm=25.4, thickness_mm=5.0,
+    nx=15, ny=15, nz=10,
+    toroidal_tilt_deg=5.0, bevel_type="uniform",
+    Te_eV=15.0, Jsat=2.0e4, gamma=7.0,
+    jsat_convention="floor_normal", alpha_B_deg=2.0,
+    h_contact=0.0, T_graphite=300.0, T_vessel=300.0,
+)
+result = sim.run(t_total=0.2, dt=0.02, T_initial=300.0,
+                 method="implicit", snapshot_interval=0.1)
+print(f"Peak surface temperature: {result.peak_temperature:.2f} K")
+sim.plot_overview("thermal_overview.png")
+\end{lstlisting}
+A rectangle is selected with \code{cross_section="rectangular"},
+\code{width_mm=11.8}, and \code{length_mm=11.8}.
+The mesh counts \code{nx}, \code{ny} and \code{nz} divide the radial
+width, toroidal length and thickness respectively. Circular edge cells
+retain their physical areas. Set \code{bevel_type} to \code{"flat"},
+\code{"uniform"} or \code{"rooftop"} to select the orientation used for
+load projection. For a physically raised ramp and a locally graded mesh,
+use the coupled-head example in Section~\ref{sec:head}.
+A Gaussian load is selected with \code{profile="gaussian"} and, for example,
+\code{profile_kwargs} set to \code{{"sigma": 0.003, "x_peak": 0.0}}.
+\subsection{Prescribing heat flux from IR or an array}
+Use the incident heat flux normal to the surface in $\mathrm{W\,m^{-2}}$,
+positive into the sample. An IR temperature movie first requires a separate
+inverse heat-conduction analysis. If that analysis reports net inward flux,
+add back the outward losses represented by the forward model to obtain the
+incident load. A prescribed normal flux bypasses the probe, spatial profile
+and angle projection.
+
+For the sample above, register each IR frame to the sample coordinates
+($x$ radial, $y$ toroidal) and supply the mean incident flux on each active
+top face. Index the array as \code{q_xy[i, j]} with shape \code{(nx, ny)}.
+Entries outside the circular sample are ignored. This example prescribes
+a static footprint and then applies the same footprint with a measured
+time envelope.
+\begin{lstlisting}
+import numpy as np
+
+g = sim.geometry
+q_xy = np.where(g.centroid_x < 0, 2.0e6, 1.0e6)
+steady = sim.run(t_total=0.2, dt=0.01, surface_flux=q_xy)
+
+times = [0.0, 0.1, 0.2]  # s
+amplitude = [0.0, 1.0, 0.0]
+pulse = sim.run(t_total=0.2, dt=0.01, surface_flux=lambda t:
+                np.interp(t, times, amplitude) * q_xy)
+\end{lstlisting}
+For a movie with a changing footprint, return the registered frame
+interpolated to time $t$ from the same callback. For a local column,
+\code{run_1d(surface_flux=...)} accepts the scalar value or time history
+at the column location. On a coupled head, \code{face_flux(t)} supplies
+one flux value per solver face, with zero on unheated faces. On a CAD
+assembly, \code{assemble_nodal_power} integrates flux at heated triangle
+centers into watts for the \code{nodal_power(t)} input.
+\subsection{Local 1D column}
+\begin{lstlisting}
+column = sim.run_1d(t_total=0.2, dt=0.01, nz=40,
+                    x=0.0, y=-0.003, T_initial=300.0)
+\end{lstlisting}
+The column uses the profile and local orientation at $(x,y)$. It resolves depth
+conduction and top/bottom boundaries.
+Lateral diffusion and side losses require 3D. Configured side contact or gap
+closure produces a warning when omitted in 1D. For a rooftop, select $y<0$
+for the incident-facing half; the default $y=0$ is on the negative-tilt branch.
+\subsection{Liquid-metal CPS with cavity feedback}
+Construct a material explicitly when selecting porosity, pore radius, matrix,
+or conductivity closure. Evaporation is enabled by default for recognized
+liquid-metal materials; \code{evaporation=False} disables it.
+Shielding defaults to \code{"none"}.
+\begin{lstlisting}
+from pfc_thermal import (
+    PFCSimulation, CPSComposite, Tungsten, Lithium,
+)
+
+cps = CPSComposite(
+    matrix=Tungsten, liquid=Lithium,
+    porosity=0.5, pore_radius_m=25e-6,
+    conductivity_model="bruggeman",
+)
+sim = PFCSimulation(
+    material=cps,
+    diameter_mm=25.4, thickness_mm=5.0,
+    nx=9, ny=9, nz=5,
+    q_parallel=5e6, alpha_B_deg=5.0,
+    toroidal_tilt_deg=0.0, profile="uniform",
+    evaporation=True,
+    vapor_shielding="density",
+    vapor_shielding_kwargs={"eta_max": 0.75, "N_crit": 5e19},
+    divertlet=True,
+    divertlet_kwargs={
+        "recess_depth_m": 0.010,
+        "aperture_area_m2": 1e-4,
+        "T_wall": 450.0, "T_gas": 450.0,
+        "quasi_steady": True,
+    },
+)
+result = sim.run(t_total=0.02, dt=0.002, T_initial=800.0)
+print("Target mass loss [kg]:",
+      result.mass_loss_cumulative_history[-1])
+print("Cavity pressure [Pa]:",
+      result.divertlet_pressure_history[-1])
+print("Local dryout:", result.dryout_occurred)
+\end{lstlisting}
+This is an illustrative preheated case, not an experimental benchmark.
+The built-in 50\%-porosity materials are also available as
+\code{"cps_w_li"}, \code{"cps_w_sn"}, and \code{"cps_ss_li"}.
+Use \code{material="lithium"} or \code{"tin"} for a pure-metal thermal domain.
+The high-level API supplies the material's molar mass to the cavity and
+density-shielding defaults.
+Set \code{quasi_steady=False} to evolve the cavity inventory. The transient
+gas temperature is still prescribed. A recess depth configures the neutral
+volume and conductance; it does not create thermal sidewalls or alter plasma
+visibility.
+
+CPS materials automatically receive a \code{CPSHydraulics} diagnostic whose
+pore radius, porosity, permeability, and refill length come from the material
+and sample thickness. To change wetting, field, or initial overlayer, construct
+\code{CPSHydraulics} explicitly and pass it as \code{cps_hydraulics}.
+An explicit hydraulic object does not automatically inherit the CPS parameters;
+set its geometry consistently. The default field is 2 T, wall conductance ratio
+0.05, contact angle $0^\circ$, and initial overlayer $50\unit{\mu m}$.
+
+\subsection{Measured time series}
+\begin{lstlisting}
+from pfc_thermal import load_langmuir_time_series
+source = load_langmuir_time_series("probe.csv",
+    probe_area_m2=1e-6, alpha_B_deg=2.0,
+    jsat_convention="floor_normal")
+sim = PFCSimulation(plasma_source=source)
+\end{lstlisting}
+CSV data may provide time (s), $T_e$ (eV), and $J_{\mathrm{sat}}$
+($\mathrm{A\,m^{-2}}$), or total $I_{\mathrm{sat}}$ (A) with
+\code{probe_area_m2}; a direct $q_\parallel$ column uses $\mathrm{W\,m^{-2}}$.
+The loader supports explicit column-name arguments. Use increasing, finite
+times relative to the simulation start and a timestep that resolves the data.
+If a direct $q_\parallel(t)$ trace is already available, no probe-current
+measurement is needed. For example, a \code{time,q_parallel} CSV can be loaded
+directly:
+\begin{lstlisting}
+source = load_langmuir_time_series(
+    "discharge_q_parallel.csv",
+    alpha_B_deg=2.0)
+sim = PFCSimulation(plasma_source=source,
+                      toroidal_tilt_deg=5.0)
+result = sim.run(t_total=0.8, dt=0.01)
+\end{lstlisting}
+Its last data point is at $0.5\unit s$; the zero load beyond that point lets
+the same run include a cooling period. The angle still projects the supplied
+parallel flux onto the sample. A \code{plasma_source} supplies its own angle
+and time history. An \code{alpha_B_deg} column, or \code{alpha_col}, gives a
+grazing angle per row and overrides the scalar argument. Times may also be given
+as \code{time_ms}, $q_\parallel$ as \code{q_parallel_MW_m2}, and $J_{\mathrm{sat}}$
+as \code{Jsat_A_cm2}; these are converted to SI units.
+
+The \code{pfc_thermal.diiid} package writes DIII-D DiMES-center traces in this
+format (\code{time_s}, field-aligned \code{q_parallel_W_m2}, \code{alpha_B_deg}),
+plus a $q_\parallel(x,t)$ table for \code{load_spatiotemporal_profile}; see
+\code{pfc_thermal/diiid/README.md}.
+\clearpage
+
+\section{Visualization}\label{sec:visualization}
+Start with the temperature history to identify a time of interest. Then examine
+a stored field to see where the peak occurs and how far heat penetrates.
+Use \code{snapshot=-1} for the final stored field. For an earlier field, pick
+the nearest saved time and report that time on the figure. A solver can record
+a scalar peak at every timestep while saving full fields less often.
+
+\subsection{Surface temperatures and time histories}
+After \code{sim.run}, \code{sim.plot_surface(snapshot_idx=-1)} plots the
+extruded sample's reconstructed top-face temperature in the radial--toroidal
+plane. Use \code{sim.plot_depth()} for depth profiles and \code{sim.plot_energy()}
+for the energy budget. For several samples, pass the time array and a dictionary
+of named temperature histories in kelvin to \code{plot_sample_history}.
+For a liquid-metal result, \code{plot_evaporation_history} shows evaporation
+over the exposure. Both history functions are in \code{pfc_thermal.visualization}.
+
+\subsection{Single-button finite-volume results in 3D}
+For the \code{result} returned by \code{DiMESHeadSolver.solve}, the PyVista
+temperature view shows the whole head, the isolated button and a central
+toroidal--height section on one temperature scale. The exterior is colored
+from the nearest cell center in each material. The section cuts the actual
+clipped cells. Choose the snapshot from \code{result.snapshot_times} in seconds.
+\begin{lstlisting}
+import numpy as np
+from pfc_thermal.dimes_head.pyvista import (
+    head_temperature_grid, render_head_temperature,
+)
+
+i = int(np.argmin(np.abs(np.asarray(result.snapshot_times) - 0.1)))
+view = render_head_temperature(result, snapshot=i)
+view.show()                         # rotate, pan and zoom
+grid = head_temperature_grid(result, snapshot=i)
+grid.save("head_temperature.vtu")   # cell temperatures in K
+\end{lstlisting}
+The exported grid uses millimeters. To cut a radial section at $y=0.2$ mm,
+choose a plane through cell interiors and plot the temperature field:
+\begin{lstlisting}
+section = grid.slice(normal=(0, 1, 0), origin=(0, 0.2, 0))
+section.plot(scalars="temperature_K")
+\end{lstlisting}
+For PNG and browser output, render off screen and close the view afterward:
+\begin{lstlisting}
+view = render_head_temperature(result, snapshot=i, off_screen=True,
+                               screenshot="head.png")
+view.export_html("head.html")
+view.close()
+\end{lstlisting}
+Install \code{.[render]} for PyVista or \code{.[render-web]} for HTML export.
+
+\subsection{CAD results: radial and tangential section cuts}
+The CAD renderer reads one NPZ snapshot containing the tetrahedral mesh and
+each part's nodal temperatures. With a live \code{CADAssemblySolver} result,
+use \code{result.snapshot_time} (seconds) to select a field and save it with
+\code{result.save_snapshot(path, solver, snapshot=i)}. Once saved, the same
+field can be reopened with different cuts or camera views. The following
+example uses the final snapshot written by \path{examples/west_sample_cad/run.py}.
+\begin{lstlisting}
+from pfc_thermal.cad.pyvista import render_cad_snapshot
+
+render_cad_snapshot(
+    "examples/west_sample_cad/output/temperature_final.npz",
+    x_cuts=(-6.1, 10.2), y_cuts=(0.4,),   # mm
+    out_sections_png="west_sections.png",
+    out_sections_html="west_sections.html",
+    interactive=True,
+)
+\end{lstlisting}
+Each \code{x_cuts} value holds radial position fixed and shows a tangential
+($y$--height) section. Each \code{y_cuts} value holds toroidal position fixed
+and shows a radial ($x$--height) section. Set \code{interactive=False} to
+write the requested files without opening a window.
+
+For the seven-button CAD assembly, pass the original \code{buttons} layout
+and \code{sample_labels} to the same renderer. Set \code{samples=("S6", "S5")}
+to inspect those buttons, or omit it to show the two hottest in the snapshot.
+Use \code{section_axis="radial"} or \code{"tangential"} for a cut through each
+selected button center. Request \code{out_temp_png} or \code{out_temp_html}
+for the whole head and selected-button views. Request \code{out_mesh_png}
+or \code{out_mesh_html} to inspect the mesh through the first selected
+button. See \path{examples/dimes_7_buttons_cad/run.py}.
+
+To compare a hot spot with the incident load, the seven-button finite-volume
+example plots perpendicular flux in $\mathrm{MW\,m^{-2}}$ with
+\code{plot_surface_flux_overview} and \code{render_multi_button_flux_3d}.
+Compare the shot time of the flux map with the saved temperature time,
+especially when the load changes during the exposure.
+Figures~\ref{fig:synthetic-7button-flux} and~\ref{fig:synthetic-7button-history}
+illustrate these views for a synthetic seven-button exposure with an Eich SOL
+load ($\lambda_q = 20\unit{mm}$, $S = 3\unit{mm}$,
+$q_{\parallel,\mathrm{peak}} = 90\unit{MW\,m^{-2}}$,
+$R_{\mathrm{OSP}} - R_{\mathrm{DiMES}} = -16\unit{mm}$,
+$\alpha_B = 1.8^\circ$) applied as a $3\unit{s}$ flat-top pulse followed by
+$1\unit{s}$ of cooldown.
+
+\begin{figure}[htbp]
+\centering\includegraphics[width=.92\linewidth]{synthetic_7button_flux.png}
+\caption{Illustrative 3D PyVista perpendicular heat-flux map for a seven-button
+DiMES head under a synthetic Eich SOL load (no experimental shot data). Angled
+$15^\circ$ buttons (\code{S3}--\code{S6}) intercept elevated flux on their
+upstream ramps and cast optical shadows across downstream graphite.}
+\label{fig:synthetic-7button-flux}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering\includegraphics[width=.88\linewidth]{synthetic_7button_history.png}
+\caption{Illustrative 1D maximum temperature evolution from
+\code{plot\_sample\_history} for the same synthetic seven-button exposure
+($3\unit{s}$ flat-top pulse plus $1\unit{s}$ cooldown, $T_0 = 400\unit{K}$),
+comparing the tungsten buttons (\code{S1}--\code{S6}), center graphite
+calorimeter (\code{S0}), and surrounding graphite head.}
+\label{fig:synthetic-7button-history}
+\end{figure}
+\clearpage
+
+\section{Outputs and contact calibration}\label{sec:outputs}
+\subsection{Result conventions}
+The following fields describe the original 3D \code{SimulationResult}.
+The 1D result has its own depth-history arrays. Coupled-head \code{HeadResult}
+fields and their cell-temperature convention are described in
+Section~\ref{sec:head-numerics}.
+\begin{center}
+\begin{tabularx}{\linewidth}{@{}lX@{}}\toprule
+Field & Meaning\\\midrule
+\code{time} & Recorded times in seconds, including the initial state.\\
+\code{T_max_surface} & Maximum reconstructed top-face temperature at each recorded time.\\
+\code{T_mean_surface} & Physical-area-weighted mean top-face temperature.\\
+\code{T_bottom_center} & Reconstructed bottom face near the sample center.\\
+\code{T_final} & Final cell-center temperature array, indexed $(x,y,z)$. Inactive circular cells are NaN.\\
+\code{snapshots_3d} & Cell-center arrays at saved times. Initial and final snapshots are included.\\
+\code{snapshots_surface} & Corresponding reconstructed top-face maps.\\
+\code{peak_temperature} & Peak surface temperature; explicit runs also track intermediate substeps.\\
+\code{energy_in} & Integrated incident energy, in joules.\\
+\code{energy_radiated_top} & Signed net radiative energy transferred to the vessel.\\
+\code{energy_lost_graphite} & Signed net radiation and contact transfer to graphite.\\
+\code{energy_internal_change} & Independently evaluated material enthalpy change, including fusion for liquid-metal materials.\\
+\code{energy_balance_error_percent} & Signed $\eta_E$ from Section~\ref{sec:time}.\\\bottomrule
+\end{tabularx}
+\end{center}
+\code{melted} flags a cell or reconstructed face reaching the material threshold.
+The legacy \code{melt_fraction} field, also exposed as
+\code{volume_fraction_above_melting_point}, is the \emph{final volume fraction
+of cells above the threshold}. It is not a liquid fraction and may be zero even
+if a hot face triggered \code{melted}. Solid-database calculations continue the
+sensible-heat model beyond their thresholds. Liquid-metal classes regularize
+fusion but still do not move an interface or solve liquid flow.
+Use \code{export_results_to_csv} for tabulated histories and
+\code{export_results_to_npz} for the supported array export. Save the simulation
+configuration and input data alongside exported results to retain provenance.
+The NPZ is not a complete serialized simulation configuration.
+\clearpage
+\subsection{Liquid-metal diagnostics}
+The following optional channels are present when the corresponding model is
+enabled. Their energy and mass integrals use accepted solver quadrature,
+not an integral of output-time peak histories.
+\begin{center}
+\begin{tabularx}{\linewidth}{@{}lX@{}}\toprule
+Field & Meaning and units\\\midrule
+\code{m_dot_evap_history} & Instantaneous peak local evaporative mass flux in 3D, $\mathrm{kg\,m^{-2}\,s^{-1}}$; local column flux in 1D.\\
+\code{mass_loss_cumulative_history} & Integrated target mass removed: kg in 3D, $\mathrm{kg\,m^{-2}}$ in 1D. Cavity wall deposits are not subtracted from target loss.\\
+\code{energy_evaporated_top} & Surface evaporation sink: J in 3D, $\mathrm{J\,m^{-2}}$ in 1D.\\
+\code{energy_vapor_shielded} & Incident energy diverted by shielding, with the same energy units.\\
+\code{vapor_shielding_history} & Maximum local shielding fraction on illuminated faces at output times; zero without incident power.\\
+\code{divertlet_pressure_history} & Shared cavity pressure after each accepted output step, Pa; the initial record is zero.\\
+\code{dryout_occurred}, \code{dryout_time} & Whether local overlayer depletion occurred and the earliest time in seconds; absent time is \code{None}.\\\bottomrule
+\end{tabularx}
+\end{center}
+For the cavity object, \code{m_escaped} and \code{m_condensed} are total kg.
+Its \code{retention_efficiency} is the condensed fraction of cumulative outgoing
+mass; it excludes vapor currently stored in the cavity.
+The 1D result's \code{energy_lost} includes radiation, evaporation, and shielding.
+The 3D result separates the channels, and both energy plots and CSV/NPZ exports
+include evaporation and shielding when enabled. A small energy residual checks
+the reduced target balance; it is not a conserved energy calculation for the
+vapor, plasma, and cavity walls.
+
+\subsection{Fitting contact conductance}
+\code{fit_contact_conductance} minimizes the RMS temperature residual using a
+bounded scalar search for a constant conductance shared by side and bottom.
+Supply measurement times, temperatures, \code{T_initial}, and an optional
+\code{dt}. The \code{surface} measurement option compares to the model's
+\emph{maximum} surface history; \code{bottom} compares to its bottom-center face.
+An area-averaged IR trace or a particular pixel requires a matching observation
+model before fitting. The fitted conductance absorbs every error in the boundary
+model, in particular the holder temperature: a constant \code{T_graphite} below
+the true holder temperature makes the fitted value too low. Pass a measured or
+modeled holder history through \code{sim_kwargs={"T_graphite": f}}.
+Additional setup parameters go in \code{sim_kwargs}, which cannot override the
+conductance being fitted. Initial-gap fitting and automatic uncertainty estimates
+are not implemented. Heat-flux amplitude, emissivity, initial temperature, and
+contact conductance can compensate for each other; assess sensitivity and
+identifiability before interpreting a fitted value as an interface property.
+\clearpage
+
+\section{Verification and source map}\label{sec:verification}
+\subsection{Analytical and independent checks}
+The test suite checks physical geometry, nonlinear enthalpy, boundary
+reconstruction, DIII-D source conventions, and numerical regressions. The
+following are reproducible model checks, not experimental validation.
+\begin{center}
+\begin{tabularx}{\linewidth}{@{}lX@{}}\toprule
+Check & Expected behavior and recorded result\\\midrule
+Circular side area & $A_{\mathrm{side}}=2\pi RH$. Computed/exact ratio: 1.00000000 at $15$, $31$, $61$, and $121$ cells per transverse direction.\\
+Steady slab & $k=100\unit{W\,m^{-1}\,K^{-1}}$, $H=5\unit{mm}$, top $q=1\unit{MW\,m^{-2}}$, bottom $h=10^4\unit{W\,m^{-2}\,K^{-1}}$, reservoir 300 K, no radiation: $T_b=300+q/h=400\unit K$; $T_s=T_b+qH/k=450\unit K$. The recorded 2-, 10-, and 50-cell results reproduce 450 K to within $2\times10^{-6}\unit K$.\\
+Weak adiabatic heating & $\rho=c_p=1000$ in SI units, $H=5\unit{mm}$, $q=100\unit{W\,m^{-2}}$: after 1 s, the mean increase $qt/(\rho c_pH)=0.02\unit K$ is recovered at $\Delta t=0.1,0.01,0.001\unit s$.\\
+Variable heat capacity & Independently integrated tungsten and graphite enthalpy agrees with deposited energy; reported closure residuals in these checks are at most about $3\times10^{-8}\%$.\\
+Current conversion & $0.01\unit A$ through $1\unit{mm^2}$ at $T_e=10\unit{eV}$ and $\gamma=7$ gives $700000\unit{W\,m^{-2}}$ on a flat face. Missing area is rejected.\\
+Eich broad spreading & At $S/\lambda_q=15$, the normalized separatrix value is 0.99567827, agreeing with the stable reference evaluation.\\\bottomrule
+\end{tabularx}
+\end{center}
+Run \code{python -m pytest -q} to execute the regression and analytical checks.
+The schematic figures in this manual are generated from the development-branch
+model conventions. Historical simulation images in \code{docs/figures/legacy}
+are not used as validation evidence.
+\subsection{Liquid-metal regression checks}
+\code{tests/test_liquid_metal_regressions.py} checks vapor-pressure reference
+values, fusion latent heat, the heat-capacity/enthalpy derivative, fixed-mass
+CPS mixing, the Bruggeman residual, and evaporation with unequal gas and
+surface temperatures. It also covers a surface cooling below its radiation
+environment, confined steady pressure without oscillation, and transient
+cavity mass conservation including the sealed limit.
+Integration checks exercise implicit and explicit energy accounting, melting
+interval inversion, timestep refinement, local dryout, repeat-run resets,
+and exported diagnostic channels. A thin insulated lithium case approaches
+the independently calculated equilibrium $j(T_s)L_v=q_0$, testing temperature
+stabilization without assuming a universal temperature.
+
+These checks establish consistency with the stated reduced equations. They
+do not calibrate vapor shielding or validate a dense molecular-flow vapor
+box. A Magnum-PSI or Li-DiMES comparison additionally requires measured
+geometry, loading, wetting, material state, and observation uncertainties.
+\subsection{CAD finite-element checks}
+\code{tests/test_cad_workflow.py} needs the optional CAD dependencies and is
+skipped without them. It checks that exact insert volumes, face areas and the
+tilted, lifted placement survive the STEP round trip in millimeters; that an
+external STEP whose parts touch but are not imprinted is split before
+assignment and meshes conformally; and that part names, materials, custom
+materials and \code{.vtu} labels persist. Numerical checks cover P1 gradients
+of a reference tetrahedron, zero interior conduction for a linear field,
+exact-measure rescaling, conjugate-gradient against direct solves, energy
+closure of both solvers, and the coupled solver's reduction to the
+prescribed-graphite insert (Section~\ref{sec:cad}).
+\clearpage
+\subsection{Implementation map}
+Paths are relative to \code{pfc_thermal/}.
+\begin{center}\small\renewcommand{\arraystretch}{1.05}
+\begin{tabularx}{\linewidth}{@{}lX@{}}\toprule
+File & Responsibility\\\midrule
+\code{simulation.py} & High-level configuration, 3D run, local 1D run, and plotting helpers.\\
+\code{geometry.py} & Coordinate arrays, circular intersection measures, boundary arcs, and orientation map.\\
+\code{plasma.py} & Probe conversion and current conventions, sheath factors, temporal source, grazing-angle history, and angular projection.\\
+\code{profiles.py} & Uniform, Gaussian, SOL, Eich, interpolated, spatiotemporal, and custom spatial factors.\\
+\code{materials.py} & Material properties and specific sensible-enthalpy integrals.\\
+\code{materials_liquid.py} & Li/Sn properties, regularized fusion, and CPS mixture laws.\\
+\code{evaporation.py} & Hertz--Knudsen mass flux, evaporative heat sink, and temperature derivative.\\
+\code{vapor_shielding.py} & No-shielding, sigmoid, and areal-density closures.\\
+\code{divertlet.py} & Isothermal cavity particle balance, conductances, pressure, and mass accounting.\\
+\code{cps_hydraulics.py} & Capillary supply limit and local overlayer-depletion diagnostic.\\
+\code{boundary.py} & Radiation exchange, contact coefficients, time-dependent reservoir temperatures, and gap-contact law.\\
+\code{thermal_system.py} & Shared face reconstruction, energy residual, implicit solve, and explicit subcycling.\\
+\code{solver_3d.py} & 3D cell/face assembly, diagnostics, snapshots, and energy histories.\\
+\code{solver_1d.py} & Local depth-column assembly and output.\\
+\code{dimes_head/geometry.py} & Stepped button, lip dimensions, capped incline and optical visibility.\\
+\code{dimes_head/solver.py} & Coupled W--graphite cells, side/lip contacts, reduced rear links and cell-temperature histories.\\
+\code{dimes_head/mesh.py}, \code{dimes_head/linear.py} & Graded cell faces and fixed-pattern sparse graph assembly.\\
+\code{dimes_head/section.py}, \code{dimes_head/cli.py} & Parametric drawing, live geometry sliders and shared JSON/CLI geometry inputs.\\
+\code{dimes_head/pyvista.py} & Optional interactive 3D views and VTK export.\\
+\code{dimes_head/openfoam*.py} & CAD/tetrahedral mesh, OpenFOAM dictionaries, mapped interfaces and native runner.\\
+\code{cad/model.py} & STEP import and imprinting in mm, part and face fingerprints, face laws, material assignment and manifest.\\
+\code{cad/meshing.py} & Conformal Gmsh tetrahedra, size field, quality check, labeled \code{.vtu} export and reading.\\
+\code{cad/thermal.py} & P1 finite elements: one insert against a prescribed holder, and the coupled assembly with interface laws and fixed-temperature faces.\\
+\code{calibration.py} & Constant-conductance fitting and fit diagnostics.\\
+\code{data_io.py} & Time-series and $q_\parallel(x,t)$ CSV input, and CSV/NPZ output.\\
+\code{visualization.py} & Temperature, flux, depth, and energy plots.\\\bottomrule
+\end{tabularx}
+\end{center}
+\printbibliography[heading=bibintoc,title={References}]
+\end{document}

@@ -1,0 +1,133 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| =========                 |                                                 |
+| \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox           |
+|  \\    /   O peration     | Version:  v2606                                 |
+|   \\  /    A nd           | Website:  www.openfoam.com                      |
+|    \\/     M anipulation  |                                                 |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       volScalarField;
+    object      T;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+dimensions      [0 0 0 1 0 0 0];
+
+internalField   uniform 300.0;
+
+boundaryField
+{
+    topFace_tungsten
+    {
+        // Rectangular Tungsten Sample (11.8 mm x 11.8 mm) with 5° toroidal tilt
+        // Plasma exposure active for t <= 4.2 seconds: q_perp ≈ 7.312 MW/m²
+        // Top-surface Stefan-Boltzmann radiation to 300 K vessel (eps = 0.25)
+        type            exprMixed;
+        valueExpr       "300.0";
+        gradientExpr    "((time() <= 4.2 ? 7312160.604308848 : 0.0) - 0.25 * 5.670374419e-8 * (pow(T, 4) - 8.1e9)) / 135.0";
+        fractionExpr    "0.0";
+        value           uniform 300.0;
+    }
+
+    sideFaces_tungsten
+    {
+        // Tungsten sample sides <-> graphite pocket walls
+        // Coupled to the facing patch through a contact resistance
+        // R = thicknessLayers/kappaLayers = 1e-3 m^2 K/W, i.e. h = 1000 W/(m^2 K).
+        type            compressible::turbulentTemperatureRadCoupledMixed;
+        Tnbr            T;
+        qrNbr           none;
+        qr              none;
+        kappaMethod     solidThermo;
+        thicknessLayers (0.001);
+        kappaLayers     (1.0);
+        value           uniform 300.0;
+    }
+
+    bottomFace_tungsten
+    {
+        // Tungsten sample bottom <-> graphite pocket floor
+        // Coupled to the facing patch through a contact resistance
+        // R = thicknessLayers/kappaLayers = 1e-3 m^2 K/W, i.e. h = 1000 W/(m^2 K).
+        type            compressible::turbulentTemperatureRadCoupledMixed;
+        Tnbr            T;
+        qrNbr           none;
+        qr              none;
+        kappaMethod     solidThermo;
+        thicknessLayers (0.001);
+        kappaLayers     (1.0);
+        value           uniform 300.0;
+    }
+
+    topFace_graphite
+    {
+        // Surrounding DiMES Graphite Holder Annular Top Face (D = 42 mm)
+        // Flush with divertor floor (alpha_B = 2.0° grazing angle, untilted)
+        // Plasma exposure active for t <= 4.2 seconds: q_floor ≈ 2.094 MW/m²
+        // Stefan-Boltzmann radiation to 300 K vessel (eps = 0.85)
+        type            exprMixed;
+        valueExpr       "300.0";
+        gradientExpr    "((time() <= 4.2 ? 2093958.823901966 : 0.0) - 0.85 * 5.670374419e-8 * (pow(T, 4) - 8.1e9)) / 85.0";
+        fractionExpr    "0.0";
+        value           uniform 300.0;
+    }
+
+    pocketSides_graphite
+    {
+        // Graphite pocket walls <-> tungsten sample sides
+        // Coupled to the facing patch through a contact resistance
+        // R = thicknessLayers/kappaLayers = 1e-3 m^2 K/W, i.e. h = 1000 W/(m^2 K).
+        type            compressible::turbulentTemperatureRadCoupledMixed;
+        Tnbr            T;
+        qrNbr           none;
+        qr              none;
+        kappaMethod     solidThermo;
+        thicknessLayers (0.001);
+        kappaLayers     (1.0);
+        value           uniform 300.0;
+    }
+
+    pocketBottom_graphite
+    {
+        // Graphite pocket floor <-> tungsten sample bottom
+        // Coupled to the facing patch through a contact resistance
+        // R = thicknessLayers/kappaLayers = 1e-3 m^2 K/W, i.e. h = 1000 W/(m^2 K).
+        type            compressible::turbulentTemperatureRadCoupledMixed;
+        Tnbr            T;
+        qrNbr           none;
+        qr              none;
+        kappaMethod     solidThermo;
+        thicknessLayers (0.001);
+        kappaLayers     (1.0);
+        value           uniform 300.0;
+    }
+
+    sideFaces_holder
+    {
+        // Outer cylindrical wall of 5 cm tall graphite cylinder (R = 21 mm)
+        // In vacuum chamber (not exposed to plasma): pure radiation to 300 K chamber
+        type            exprMixed;
+        valueExpr       "300.0";
+        gradientExpr    "(-0.85 * 5.670374419e-8 * (pow(T, 4) - 8.1e9)) / 85.0";
+        fractionExpr    "0.0";
+        value           uniform 300.0;
+    }
+
+    bottomFace_holder
+    {
+        // Base of 5 cm tall DiMES graphite holder resting in divertor mechanism
+        // Contact conduction h = 1000 W/(m²*K) to 300 K base
+        type            externalWallHeatFluxTemperature;
+        mode            coefficient;
+        h               uniform 1000.0;
+        Ta              uniform 300.0;
+        relaxation      1.0;
+        kappaMethod     solidThermo;
+        value           uniform 300.0;
+    }
+}
+
+// ************************************************************************* //

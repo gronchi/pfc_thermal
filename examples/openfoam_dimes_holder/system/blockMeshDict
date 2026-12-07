@@ -1,0 +1,287 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| =========                 |                                                 |
+| \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox           |
+|  \\    /   O peration     | Version:  v2606                                 |
+|   \\  /    A nd           | Website:  www.openfoam.com                      |
+|    \\/     M anipulation  |                                                 |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    object      blockMeshDict;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+// DiMES Conjugate Thermal Assembly with Thermal Contact Interface:
+// - Tungsten Rectangular Coupon: 11.8 mm x 11.8 mm x 5.0 mm deep
+// - Cylindrical ATJ Graphite Holder: 42.0 mm diameter (R = 21.0 mm), 50.0 mm height (5.0 cm)
+// - Contact interface: co-located mappedWall patch pairs (sample <-> pocket) coupled in 0/T
+//   through a contact resistance, so heat leaving the sample enters the holder
+
+scale   1.0;
+
+vertices
+(
+    // -------------------------------------------------------------------------
+    // GRAPHITE HOLDER VERTICES (0 to 23)
+    // -------------------------------------------------------------------------
+    // Layer 0: Top Face (z = 0.0000 m) - Graphite pocket inner opening
+    (-0.0059 -0.0059  0.0000)  //  0: Graphite pocket SW
+    ( 0.0059 -0.0059  0.0000)  //  1: Graphite pocket SE
+    ( 0.0059  0.0059  0.0000)  //  2: Graphite pocket NE
+    (-0.0059  0.0059  0.0000)  //  3: Graphite pocket NW
+
+    // Outer circle (Graphite holder perimeter: R = 21.0 mm, c = R/sqrt(2) = 14.84924 mm)
+    (-0.01484924 -0.01484924  0.0000)  //  4: Outer SW (225 deg)
+    ( 0.01484924 -0.01484924  0.0000)  //  5: Outer SE (315 deg)
+    ( 0.01484924  0.01484924  0.0000)  //  6: Outer NE ( 45 deg)
+    (-0.01484924  0.01484924  0.0000)  //  7: Outer NW (135 deg)
+
+    // Layer 1: Graphite pocket floor (z = 0.0050 m = 5.0 mm)
+    (-0.0059 -0.0059  0.0050)  //  8: Graphite pocket floor SW
+    ( 0.0059 -0.0059  0.0050)  //  9: Graphite pocket floor SE
+    ( 0.0059  0.0059  0.0050)  // 10: Graphite pocket floor NE
+    (-0.0059  0.0059  0.0050)  // 11: Graphite pocket floor NW
+
+    (-0.01484924 -0.01484924  0.0050)  // 12: Outer SW
+    ( 0.01484924 -0.01484924  0.0050)  // 13: Outer SE
+    ( 0.01484924  0.01484924  0.0050)  // 14: Outer NE
+    (-0.01484924  0.01484924  0.0050)  // 15: Outer NW
+
+    // Layer 2: Holder Base (z = 0.0500 m = 50.0 mm = 5.0 cm)
+    (-0.0059 -0.0059  0.0500)  // 16: Inner SW
+    ( 0.0059 -0.0059  0.0500)  // 17: Inner SE
+    ( 0.0059  0.0059  0.0500)  // 18: Inner NE
+    (-0.0059  0.0059  0.0500)  // 19: Inner NW
+
+    (-0.01484924 -0.01484924  0.0500)  // 20: Outer SW
+    ( 0.01484924 -0.01484924  0.0500)  // 21: Outer SE
+    ( 0.01484924  0.01484924  0.0500)  // 22: Outer NE
+    (-0.01484924  0.01484924  0.0500)  // 23: Outer NW
+
+    // -------------------------------------------------------------------------
+    // TUNGSTEN COUPON VERTICES (24 to 31) - Distinct vertices for sample
+    // -------------------------------------------------------------------------
+    // Top corners (z = 0.0000 m)
+    (-0.0059 -0.0059  0.0000)  // 24: Tungsten top SW
+    ( 0.0059 -0.0059  0.0000)  // 25: Tungsten top SE
+    ( 0.0059  0.0059  0.0000)  // 26: Tungsten top NE
+    (-0.0059  0.0059  0.0000)  // 27: Tungsten top NW
+
+    // Bottom corners (z = 0.0050 m)
+    (-0.0059 -0.0059  0.0050)  // 28: Tungsten bot SW
+    ( 0.0059 -0.0059  0.0050)  // 29: Tungsten bot SE
+    ( 0.0059  0.0059  0.0050)  // 30: Tungsten bot NE
+    (-0.0059  0.0059  0.0050)  // 31: Tungsten bot NW
+);
+
+blocks
+(
+    // -------------------------------------------------------------------------
+    // Block 0: Central Tungsten Sample (11.8 mm x 11.8 mm x 5 mm)
+    // -------------------------------------------------------------------------
+    hex (24 25 26 27 28 29 30 31) tungsten (21 21 15) simpleGrading (1 1 1)
+
+    // -------------------------------------------------------------------------
+    // Graphite Collar (Annular region around Tungsten, z in [0, 5 mm])
+    // -------------------------------------------------------------------------
+    // Block 1: North (+Y)
+    hex (3 2 6 7 11 10 14 15) graphite (21 10 15) simpleGrading (1 1 1)
+    // Block 2: East (+X)
+    hex (2 1 5 6 10 9 13 14) graphite (21 10 15) simpleGrading (1 1 1)
+    // Block 3: South (-Y)
+    hex (1 0 4 5 9 8 12 13) graphite (21 10 15) simpleGrading (1 1 1)
+    // Block 4: West (-X)
+    hex (0 3 7 4 8 11 15 12) graphite (21 10 15) simpleGrading (1 1 1)
+
+    // -------------------------------------------------------------------------
+    // Graphite holder body beneath sample (z in [5 mm, 50 mm], 45 mm tall)
+    // -------------------------------------------------------------------------
+    // Block 5: Central Graphite column directly beneath tungsten coupon
+    hex (8 9 10 11 16 17 18 19) graphite (21 21 30) simpleGrading (1 1 1)
+
+    // Surrounding Graphite cylinder base
+    // Block 6: North (+Y)
+    hex (11 10 14 15 19 18 22 23) graphite (21 10 30) simpleGrading (1 1 1)
+    // Block 7: East (+X)
+    hex (10 9 13 14 18 17 21 22) graphite (21 10 30) simpleGrading (1 1 1)
+    // Block 8: South (-Y)
+    hex (9 8 12 13 17 16 20 21) graphite (21 10 30) simpleGrading (1 1 1)
+    // Block 9: West (-X)
+    hex (8 11 15 12 16 19 23 20) graphite (21 10 30) simpleGrading (1 1 1)
+);
+
+edges
+(
+    // Layer 0 arcs (z = 0.0000 m, R = 21.0 mm)
+    arc 7 6 ( 0.0000  0.0210  0.0000)  // North arc
+    arc 6 5 ( 0.0210  0.0000  0.0000)  // East arc
+    arc 5 4 ( 0.0000 -0.0210  0.0000)  // South arc
+    arc 4 7 (-0.0210  0.0000  0.0000)  // West arc
+
+    // Layer 1 arcs (z = 0.0050 m, R = 21.0 mm)
+    arc 15 14 ( 0.0000  0.0210  0.0050)
+    arc 14 13 ( 0.0210  0.0000  0.0050)
+    arc 13 12 ( 0.0000 -0.0210  0.0050)
+    arc 12 15 (-0.0210  0.0000  0.0050)
+
+    // Layer 2 arcs (z = 0.0500 m, R = 21.0 mm)
+    arc 23 22 ( 0.0000  0.0210  0.0500)
+    arc 22 21 ( 0.0210  0.0000  0.0500)
+    arc 21 20 ( 0.0000 -0.0210  0.0500)
+    arc 20 23 (-0.0210  0.0000  0.0500)
+);
+
+boundary
+(
+    // -------------------------------------------------------------------------
+    // Top Face of Tungsten Sample (Exposed to Tilted Plasma Flux)
+    // -------------------------------------------------------------------------
+    topFace_tungsten
+    {
+        type patch;
+        faces
+        (
+            (24 27 26 25)
+        );
+    }
+
+    // -------------------------------------------------------------------------
+    // Side Contact Faces of Tungsten Sample (In contact with graphite pocket)
+    // -------------------------------------------------------------------------
+    sideFaces_tungsten
+    {
+        // Coupled to pocketSides_graphite: co-located faces joined through a contact resistance
+        type            mappedWall;
+        inGroups        (wall);
+        sampleMode      nearestPatchFace;
+        sampleRegion    region0;
+        samplePatch     pocketSides_graphite;
+        offsetMode      uniform;
+        offset          (0 0 0);
+        faces
+        (
+            (27 31 30 26)  // North
+            (26 30 29 25)  // East
+            (25 29 28 24)  // South
+            (24 28 31 27)  // West
+        );
+    }
+
+    // -------------------------------------------------------------------------
+    // Bottom Contact Face of Tungsten Sample (In contact with graphite floor)
+    // -------------------------------------------------------------------------
+    bottomFace_tungsten
+    {
+        // Coupled to pocketBottom_graphite: co-located faces joined through a contact resistance
+        type            mappedWall;
+        inGroups        (wall);
+        sampleMode      nearestPatchFace;
+        sampleRegion    region0;
+        samplePatch     pocketBottom_graphite;
+        offsetMode      uniform;
+        offset          (0 0 0);
+        faces
+        (
+            (28 29 30 31)
+        );
+    }
+
+    // -------------------------------------------------------------------------
+    // Top Annular Face of Graphite Holder (Exposed to Divertor Floor Flux)
+    // -------------------------------------------------------------------------
+    topFace_graphite
+    {
+        type patch;
+        faces
+        (
+            (3 7 6 2)  // North
+            (2 6 5 1)  // East
+            (1 5 4 0)  // South
+            (0 4 7 3)  // West
+        );
+    }
+
+    // -------------------------------------------------------------------------
+    // Inner Pocket Side Faces of Graphite Holder (Facing Tungsten sample)
+    // -------------------------------------------------------------------------
+    pocketSides_graphite
+    {
+        // Coupled to sideFaces_tungsten: co-located faces joined through a contact resistance
+        type            mappedWall;
+        inGroups        (wall);
+        sampleMode      nearestPatchFace;
+        sampleRegion    region0;
+        samplePatch     sideFaces_tungsten;
+        offsetMode      uniform;
+        offset          (0 0 0);
+        faces
+        (
+            (2 10 11 3)  // North inner wall
+            (1 9 10 2)   // East inner wall
+            (0 8 9 1)    // South inner wall
+            (3 11 8 0)   // West inner wall
+        );
+    }
+
+    // -------------------------------------------------------------------------
+    // Inner Pocket Bottom Floor of Graphite Holder (Facing Tungsten bottom)
+    // -------------------------------------------------------------------------
+    pocketBottom_graphite
+    {
+        // Coupled to bottomFace_tungsten: co-located faces joined through a contact resistance
+        type            mappedWall;
+        inGroups        (wall);
+        sampleMode      nearestPatchFace;
+        sampleRegion    region0;
+        samplePatch     bottomFace_tungsten;
+        offsetMode      uniform;
+        offset          (0 0 0);
+        faces
+        (
+            (8 11 10 9)
+        );
+    }
+
+    // -------------------------------------------------------------------------
+    // Outer Cylindrical Surface of DiMES Graphite Holder (R = 21 mm)
+    // -------------------------------------------------------------------------
+    sideFaces_holder
+    {
+        type patch;
+        faces
+        (
+            // Layer 1 (z: 0 to 5 mm)
+            (7 15 14 6)
+            (6 14 13 5)
+            (5 13 12 4)
+            (4 12 15 7)
+
+            // Layer 2 (z: 5 to 50 mm)
+            (15 23 22 14)
+            (14 22 21 13)
+            (13 21 20 12)
+            (12 20 23 15)
+        );
+    }
+
+    // -------------------------------------------------------------------------
+    // Bottom Face of DiMES Graphite Holder (z = 50 mm)
+    // -------------------------------------------------------------------------
+    bottomFace_holder
+    {
+        type patch;
+        faces
+        (
+            (16 17 18 19) // Center
+            (19 18 22 23) // North
+            (18 17 21 22) // East
+            (17 16 20 21) // South
+            (16 19 23 20) // West
+        );
+    }
+);
+
+// ************************************************************************* //

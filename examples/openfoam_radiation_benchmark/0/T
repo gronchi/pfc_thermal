@@ -1,0 +1,55 @@
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       volScalarField;
+    object      T;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+dimensions      [0 0 0 1 0 0 0];
+
+internalField   uniform 300.0;
+
+boundaryField
+{
+    topFace
+    {
+        // Incident plasma heat flux q ≈ 7.31216 MW/m² with Stefan-Boltzmann radiation loss (eps = 0.25)
+        // q_net = q_plasma - eps * sigma * (T^4 - Tamb^4)
+        // grad(T) = q_net / k
+        type            exprMixed;
+        valueExpr       "300.0";
+        gradientExpr    "(7312160.604308848 - 0.25 * 5.670374419e-8 * (pow(T, 4) - 8.1e9)) / 135.0";
+        fractionExpr    "0.0";
+        value           uniform 300.0;
+    }
+
+    sideFaces
+    {
+        // Conduction to 300 K graphite pocket with h = 1000 W/(m²*K) (No radiation)
+        // Robin mixed: valueFraction = 1 / (1 + k / (h * delta_x))
+        // delta_x = dx / 2 = 0.0118 / (21 * 2) = 0.000280952 m
+        // valueFraction = 1 / (1 + 135.0 / (1000 * 0.000280952)) = 0.0020768
+        type            mixed;
+        refValue        uniform 300.0;
+        refGradient     uniform 0.0;
+        valueFraction   uniform 0.0020768;
+        value           uniform 300.0;
+    }
+
+    bottomFace
+    {
+        // Conduction to 300 K graphite base with h = 1000 W/(m²*K) (No radiation)
+        // Robin mixed: valueFraction = 1 / (1 + k / (h * delta_z))
+        // delta_z = dz / 2 = 0.005 / (15 * 2) = 0.000166667 m
+        // valueFraction = 1 / (1 + 135.0 / (1000 * 0.000166667)) = 0.0012330
+        type            mixed;
+        refValue        uniform 300.0;
+        refGradient     uniform 0.0;
+        valueFraction   uniform 0.0012330;
+        value           uniform 300.0;
+    }
+}
+
+// ************************************************************************* //

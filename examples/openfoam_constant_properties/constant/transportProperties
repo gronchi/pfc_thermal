@@ -1,0 +1,24 @@
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    object      transportProperties;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+// Constant thermophysical properties matching pfc-thermal constant benchmark:
+// Density: rho = 19300 kg/m³
+// Thermal Conductivity: k = 135.0 W/(m*K)
+// Specific Heat Capacity: Cp = 140.0 J/(kg*K)
+// Thermal Diffusivity: DT = k / (rho * Cp) = 135.0 / (19300 * 140) = 4.996299e-5 m²/s
+
+DT              DT [0 2 -1 0 0 0 0] 4.996299e-05;
+
+k               k  [1 1 -3 -1 0 0 0] 135.0;
+
+rho             rho [1 -3 0 0 0 0 0] 19300.0;
+
+Cp              Cp  [0 2 -2 -1 0 0 0] 140.0;
+
+// ************************************************************************* //

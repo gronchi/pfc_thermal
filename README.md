@@ -1,0 +1,66 @@
+# PFC Thermal
+
+Model transient heating and cooling of plasma-facing components in Python, from a bare tungsten tile to a sample mounted in a DiMES head.
+
+## Install
+
+From the repository root, using Python 3.9 or newer:
+
+```sh
+python -m pip install -e .
+```
+
+## Bare tungsten tile
+
+Heat a flat tile for 0.2 seconds with a prescribed plasma load. All faces radiate to 300 K surroundings.
+
+```python
+from pfc_thermal import PFCSimulation
+
+tile = PFCSimulation(
+    material="tungsten", cross_section="rectangular",
+    width_mm=100.0, length_mm=50.0, thickness_mm=10.0,  # millimeters
+    bevel_type="flat", toroidal_tilt_deg=0,
+    q_parallel=20e6, alpha_B_deg=3,              # W/m², degrees
+    h_contact=0, T_vessel=300, T_graphite=300, emissivity_graphite=1,
+    nx=15, ny=15, nz=10,
+)
+result = tile.run(t_total=0.2, dt=0.02, T_initial=300)
+print(result.T_max_surface[-1])  # hottest top face after 0.2 s, kelvin
+```
+
+For a prescribed incident surface flux, pass an array in W/m² indexed by radial and toroidal cell, or a function of time returning that array. This also accepts IR-derived flux after reconstruction and registration to the sample grid. The load already includes the surface projection.
+
+```python
+import numpy as np
+
+q_xy = np.where(tile.geometry.centroid_x < 0, 2e6, 1e6)
+result = tile.run(t_total=0.2, dt=0.02, surface_flux=q_xy)
+```
+
+## Button and holder models
+
+| Calculation | API and worked example |
+| --- | --- |
+| One stepped button in graphite | Build a `DiMESHeadGeometry` in millimeters (`*_mm`) and pass it to `DiMESHeadSolver`. Use `sample_spacing_mm` for local transverse refinement and `surface_dz_mm` for the lip and ramp. [Single-button example](examples/dimes_1_button/run.py) |
+| Seven-button head | Use `hexagonal_button_layout` and `DiMESMultiButtonGeometry` for the finite-volume mesh. Supply a projected load in W/m² per solver face through `solve(face_flux=...)`. [Shot 187181 example](examples/dimes_7_buttons/run.py) |
+| WEST inserts | Define the layout with `WestSampleGeometry` in millimeters. The example uses `Solver3D(rear_bc="vacuum")` for the square and the axisymmetric `SteppedButtonSolver` for the round insert. [WEST example](examples/west_sample/run.py) |
+| Coupled CAD assembly | Generate the STEP geometry with `build_west_cad` or `build_dimes_head_cad`, mesh with `MeshOptions` in millimeters, and solve with `CADAssemblySolver`. Use `q_perp` for uniform normal flux or `nodal_power(t)` for watts per thermal degree of freedom. [WEST CAD](examples/west_sample_cad/run.py) · [Seven-button CAD](examples/dimes_7_buttons_cad/run.py) |
+
+The shot examples use `pfc_thermal.diiid.fetch_shot_history` for probe and magnetic-field histories and `pfc_thermal.tools.reconstruct_eich_profile` for a radial load shape. For live data, configure the MDSplus connection as described in the [shot-data guide](docs/source/shot_data.rst).
+
+## Visualization
+
+Plot a reconstructed surface temperature history and the final surface map from the tile run above. Time is in seconds and temperature is in kelvin.
+
+```python
+from pfc_thermal.visualization import plot_sample_history
+
+plot_sample_history(result.time, {"Tile": result.T_max_surface},
+                    quantity="temperature", save_path="tile_history.png")
+tile.plot_surface(snapshot_idx=-1, save_path="tile_surface.png")
+```
+
+For shot heat flux, `compute_multi_button_flux` evaluates the projected load on the head and `plot_surface_flux_overview` draws plan and 3D views in MW/m². For a coupled CAD run, `result.save_snapshot(path, solver)` saves the mesh and nodal temperatures for `render_cad_snapshot`. Install `.[render]` for PyVista or `.[render-web]` for HTML export. The [visualization reference](docs/source/api.rst#visualization) includes a CAD section example.
+
+[User guide](docs/source/index.rst) · [PDF manual](docs/manual.pdf) · [Examples](examples/README.md) · [MIT license](LICENSE)

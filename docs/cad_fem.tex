@@ -1,0 +1,246 @@
+% Included by manual.tex after the coupled-head chapter.
+\section{CAD geometry and tetrahedral finite elements}\label{sec:cad}
+The optional \code{pfc_thermal.cad} package solves heat conduction on a STEP
+assembly. It imports named solids, imprints their contacts, meshes one conformal
+tetrahedral grid with Gmsh, and integrates linear (P1) finite elements. It does
+not replace the finite-volume solvers of the previous sections and shares only
+the material library and the radiation and contact coefficients with them.
+Install \code{.[cad]}: Gmsh and meshio import, mesh and solve; CadQuery, which
+needs Python 3.11 or newer, authors the WEST example geometry.
+
+\note{\textbf{Units.} Every CAD-facing quantity is in millimeters: STEP files,
+part volumes (\code{volume_mm3}), face areas (\code{area_mm2}) and centroids
+(\code{center_mm}), mesh sizes, mesh points (\code{points_mm}), manifests and
+saved meshes and results. The thermal solvers convert to SI internally. Their
+physical inputs stay SI: heat flux in $\mathrm{W\,m^{-2}}$, contact conductance
+in $\mathrm{W\,m^{-2}\,K^{-1}}$, temperature in K. This differs from the
+coupled-head Python API of Section~\ref{sec:head}, whose dimensions are meters.}
+
+\subsection{Import, imprinting and face laws}
+\code{CADAssembly.from_step} imports the solids of a STEP file and fragments
+(imprints) all touching solids before it reports any face. The faces offered
+for assignment are therefore the faces that will be meshed: a cavity wall only
+partly covered by an insert is already split at the contact line. Overlapping
+solids are rejected. Each part takes the leaf name of its STEP product label;
+each face reports its area, centroid, surface type (\code{Plane},
+\code{Cylinder}, \dots) and \code{neighbors}, the parts sharing that imprinted
+face. Laws are assigned by face name or predicate, for example
+\code{part.set_boundary(lambda s: s.neighbors, "side_contact")}. Materials are
+assigned explicitly from the material library; colors and embedded STEP
+material attributes are not interpreted.
+
+\code{save_manifest} writes a companion JSON with part names, material keys,
+face laws, millimeter fingerprints (measure and centroid) and the STEP
+checksum. A changed STEP, or a face whose fingerprint no longer matches
+uniquely, requires reassignment instead of transferring a law to the wrong
+face. Custom \code{Material} objects are marked \code{custom} and must be
+reassigned in Python after reloading, even when named like a library entry.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lX@{}}\toprule
+Face law & Meaning\\\midrule
+\code{heated} & Receives the perpendicular flux $q_\perp$ and radiates to the vessel.\\
+\code{vacuum} & Unshared: radiates to the vessel. Shared by two parts: gray-gap radiation between them, no conduction.\\
+\code{side_contact} & Contact conductance plus gray-gap radiation, to a solved partner or to a prescribed graphite reservoir.\\
+\code{bonded} & Perfect contact between two solved parts.\\
+\code{fixed_temperature} & Held at $T_{\mathrm{fixed}}$; the heat it removes is reported.\\\bottomrule
+\end{tabularx}\end{center}
+
+The mesher repeats the same imprint, so two touching parts share every node
+and triangle on their common faces. Sharing vertices does not select a
+contact law. A Gmsh distance field refines toward non-graphite faces and grades
+to a coarser holder size; HXT generates the tetrahedra and Netgen optimizes
+them. The minimum scaled inverse condition number (minSICN) must be positive.
+\code{CADMesh.write} exports \code{.vtu} region and boundary ids plus a
+\code{.labels.json} sidecar holding their names, because the VTU writer drops
+field data; \code{CADMesh.read} restores both.
+
+\subsection{Discretization}
+On each part, the Galerkin P1 conduction matrix is assembled from constant
+element gradients $\mathbf G_e$ (four basis gradients of tetrahedron $e$, volume
+$V_e$):
+\begin{equation}
+\mathbf K(\mathbf T)=\sum_e k\!\left(\bar T_e\right)V_e\,\mathbf G_e\mathbf G_e^{\mathsf T},
+\qquad \bar T_e=\tfrac14\textstyle\sum_{j\in e}T_j .
+\end{equation}
+Heat capacity and boundary areas are lumped to nodes: each node receives a
+quarter of every adjacent tetrahedron volume and a third of every adjacent
+boundary triangle area. Density is evaluated once at the initial temperature.
+Straight-sided tetrahedra and triangles inscribe curved CAD faces and
+under-represent them. With \code{exact_measures=True} (default), each part's
+lumped volume and each face group's lumped area are scaled to the exact B-rep
+measure, so incident power, exchange area and heat capacity match the CAD.
+Conduction is not rescaled. A correction above 10\% raises an error, because
+it indicates a labeling or meshing problem rather than facet error.
+Figure~\ref{fig:cad-mesh-section} shows an adaptive conformal tetrahedral mesh
+graded from fine elements inside the stepped tungsten buttons to coarser
+elements in the surrounding graphite holder.
+
+\begin{figure}[htbp]
+\centering\includegraphics[width=\linewidth]{cad_mesh_section.png}
+\caption{Adaptive conformal Gmsh tetrahedral mesh for a seven-button DiMES head
+(\code{sample\_size\_mm=0.5}, \code{head\_size\_mm=2.5}). Left: 3D crinkle
+cutaway ($y \le 0$) showing graded element sizes from tungsten inserts (light)
+into the graphite holder (gray). Right: toroidal planar cross-section through
+an angled $15^\circ$ button resolving the ramp, flattop, retaining lip, and open
+rear cavity.}
+\label{fig:cad-mesh-section}
+\end{figure}
+
+\subsection{Face laws and interface coupling}
+Unshared \code{heated} and \code{vacuum} faces lose
+$q_{\mathrm{rad}}=\varepsilon(T)\sigma\left(T^4-T_v^4\right)$ to the vessel at
+$T_v$. In the coupled solver each part keeps its own temperature at interface
+nodes. A coincident node pair $(a,b)$ with lumped area $A_{ab}$ exchanges
+\begin{equation}\label{eq:cad-pair}
+Q_{ab}=A_{ab}\left[h_c+F_{ab}\,\sigma\,(T_a+T_b)\left(T_a^2+T_b^2\right)\right](T_a-T_b),
+\qquad F_{ab}=\frac{1}{1/\varepsilon_a+1/\varepsilon_b-1},
+\end{equation}
+which equals contact conduction plus $F_{ab}\sigma(T_a^4-T_b^4)$. For
+\code{side_contact}, $h_c$ is the contact conductance; for a shared
+\code{vacuum} face $h_c=0$. \code{bonded} nodes are merged into one unknown.
+\code{fixed_temperature} nodes are Dirichlet unknowns held at $T_{\mathrm{fixed}}$.
+An interface must carry the same law on both sides; an unshared
+\code{side_contact} or \code{bonded} face raises an error.
+
+\code{CADPartSolver} solves a single part. Its \code{side_contact} faces use
+equation~\eqref{eq:cad-pair} with $T_b$ the prescribed graphite temperature and
+$\varepsilon_b=0.85$, the same law as the finite-volume solvers; it rejects
+\code{bonded} and \code{fixed_temperature} faces. \code{CADAssemblySolver}
+solves every part and applies equation~\eqref{eq:cad-pair} between solved parts.
+
+\subsection{Time integration, linear algebra and energy}
+Both solvers use backward Euler with the load sampled at $t_{n+1/2}$. Each step
+is a Picard iteration: the capacity is the enthalpy secant
+$[h(T^k)-h(T^n)]/(T^k-T^n)$ (falling back to $c_p$ when the change is below
+$10^{-8}$ K), conductivity uses the element mean, and radiation uses the secant
+coefficients of equation~\eqref{eq:cad-pair}, which reproduce the exact
+$T^4$ fluxes at convergence. The sparsity pattern, including interface pairs,
+is built once; each iteration scatters element and pair values into it.
+
+The iteration matrix is symmetric positive definite and dominated by heat
+capacity at the reference steps ($\alpha\Delta t/h^2\approx1$). It is solved for
+the update $\delta=\mathbf T^{k+1}-\mathbf T^k$ by Jacobi-preconditioned
+conjugate gradients with relative tolerance $10^{-10}$, so the tolerance scales
+with the update rather than the absolute temperature. Fixed unknowns get a zero
+update. A sparse direct solve is the fallback. A step is accepted when
+$\max|\delta|<10^{-7}$ K and the nodal power residual of every unknown not held
+fixed is below $\max(10^{-7}\unit W,\,10^{-8}\max|Q_{\mathrm{in}}|)$.
+On identical meshes this reproduces an earlier direct-solver implementation to
+within $4\times10^{-11}$ K.
+
+The coupled energy record is
+\begin{equation}
+\mathcal R_E=E_{\mathrm{in}}-E_{\mathrm{rad}}-E_{\mathrm{fixed}}-\Delta E_{\mathrm{int}},
+\end{equation}
+where $E_{\mathrm{fixed}}$ accumulates the residual power of the
+fixed-temperature unknowns, i.e.\ the heat they remove. Interface exchanges are
+internal and cancel in pairs. \code{CADPartSolver} reports $E_{\mathrm{out}}$,
+which includes the exchange with its prescribed reservoir.
+
+\subsection{Running the CAD backend}
+From the repository root, the WEST example can generate a STEP assembly
+from the same parameters used for its display surfaces. The following
+calls select the square insert's top for display and build the thermal
+assembly with its assigned materials and face laws.
+\begin{lstlisting}
+from pfc_thermal.dimes_head.west import (
+    WestSampleGeometry,
+    build_west_cad,
+    surface_meshes,
+)
+
+layout = WestSampleGeometry(sample_depth_mm=5.0, head_tilt_deg=-5.0)
+sample_top = surface_meshes(layout, world=True)["sample_top"]
+assembly = build_west_cad("west_head.step", geometry=layout)
+\end{lstlisting}
+The display call uses PyVista. The thermal mesh is generated separately
+with \code{mesh_assembly}. Choose \code{sample_size_mm} near inserts and
+\code{head_size_mm} in the outer holder, with the sample size at most the
+holder size. To use a previously generated assembly, open its STEP file
+and companion manifest as shown below.
+\begin{lstlisting}
+from pfc_thermal.cad import CADAssembly, MeshOptions, mesh_assembly
+from pfc_thermal.cad.thermal import CADAssemblySolver, CADPartSolver
+
+assembly = CADAssembly.from_step("west_head.step")
+assembly.validate()        # materials and laws come from the companion manifest
+mesh = mesh_assembly(assembly, MeshOptions(sample_size_mm=0.7,
+                                           head_size_mm=2.5))
+
+insert = CADPartSolver(mesh, "button", h_side=750., T_graphite=300.)
+alone = insert.solve(q_perp=4.0e6, duration=0.2, dt=0.01)
+
+head = CADAssemblySolver(mesh, h_contact=750., T_vessel=300., T_fixed=300.)
+coupled = head.solve(q_perp=4.0e6, duration=0.2, dt=0.01)
+print(coupled.surface_max["button"][-1], coupled.balance_error_J[-1])
+nodes, T = coupled.part_temperature(head, "center_head")  # mesh ids, K
+\end{lstlisting}
+\path{examples/west_sample_cad/run.py} uses \code{load_or_mesh_assembly}
+to build or reopen the STEP assembly and tetrahedral mesh. Set
+\code{REUSE_MESH} to false after changing the geometry or target sizes.
+The coupled solve writes \code{summary.json}, a final field snapshot,
+temperature histories and PyVista sections. The verification table below
+records a separate three-resolution study.
+
+\subsection{WEST head: verification and results}
+The example builds the WEST head of \path{examples/west_sample}: a graphite
+outer ring and center (8 mm deep) holding the $11.8\times11.8\times5$ mm square
+and the D6/D8 stepped button, tilted by $-5^\circ$. Insert tops, the graphite
+top and every face exposed to the vessel use the laws above; the shoulder of
+the button is a zero-clearance coincident \code{vacuum} face, and the holder
+underside is \code{fixed_temperature}. All results below use the shot 207739
+perpendicular-flux history, 10 ms steps, $h_c=750\unit{W\,m^{-2}\,K^{-1}}$
+and 300 K initial, vessel and reservoir temperatures.
+
+With graphite prescribed at 300 K, \code{CADPartSolver} solves the same problem
+as the existing 3D square and axisymmetric button solvers:
+\begin{center}\small
+\begin{tabular}{@{}lrrrr@{}}\toprule
+& \multicolumn{2}{c}{Existing solvers} & \multicolumn{2}{c}{CAD / FEM, 0.7 mm}\\
+Insert & Peak (K) & Time (s) & Peak (K) & Time (s)\\\midrule
+Square sample & 3375.8 & 35.0 & 3383.7 & 24.2\\
+Button & 2448.7 & 14.4 & 2439.0 & 11.0\\\bottomrule
+\end{tabular}\end{center}
+In the 0.2 s constant-load refinement study (1.2, 0.7 and 0.45 mm; about 16k,
+36k and 87k tetrahedra), the square peak was 403.1--403.2 K against 403.4 K and
+the button peak rose from 382.8 to 383.3 to 383.7 K against 384.5 K. The
+exact-measure correction raised the button's heated area by 2.6\%, 0.9\% and
+0.4\% at these sizes. Timings are single wall-clock runs.
+
+The coupled solver is checked three ways in \code{tests/test_cad_workflow.py}:
+a uniform 300 K field stays at equilibrium; the energy record closes to
+$10^{-6}$ of the input while heat leaves through the fixed underside; and with a
+graphite of enormous heat capacity, which stays at 300 K, the coupled square
+reproduces \code{CADPartSolver} to within $2\times10^{-3}$ K.
+
+With the graphite solved and only its underside held at 300 K (0.7 mm mesh,
+8789 unknowns, 639 fixed, 1168 interface node pairs):
+\begin{center}\small
+\begin{tabular}{@{}lrrr@{}}\toprule
+Part & Coupled peak (K) & Graphite at 300 K (K) & Coupled at 6 s (K)\\\midrule
+Square sample & 3496.4 & 3383.7 & 2553.5\\
+Button & 2783.4 & 2439.0 & 1966.6\\
+Center head (graphite) & 3004.4 & -- & 739.2\\
+Outer head (graphite) & 2783.4 & -- & 586.0\\\bottomrule
+\end{tabular}\end{center}
+The inserts peak at 4.03 s and the graphite at 3.46 s. Of 107.7 kJ incident by
+6 s, 87.8 kJ left through the underside and 10.6 kJ was radiated;
+$\mathcal R_E=2.6\times10^{-9}$ J. The heated graphite warms the inserts
+through their side contacts, so the button peak rises by 344 K and the square
+comes within 200 K of the tungsten melting point.
+
+\subsection{Limitations}
+\begin{itemize}
+\item The load is a uniform perpendicular flux, optionally time dependent; CAD
+field projection and ray-traced shadowing are not implemented.
+\item Free rear, cavity and outer-wall faces radiate to a 300 K enclosure;
+cavity view factors are not resolved.
+\item Linear tetrahedra approximate curved faces; lumped measures, not
+conduction, are corrected. The refinement study is not a convergence proof.
+\item The shoulder is a zero-clearance idealization, not a measured gap. The
+graphite top receives the same perpendicular flux as the inserts.
+\item Sensible heat only: reaching a phase-change threshold raises an error.
+Evaporation and anisotropic conductivity are not included.
+\item CAD repair is not automatic, because closing gaps or merging faces
+changes the thermal model.
+\end{itemize}
