@@ -10,7 +10,7 @@ def reference_snapshot():
     return dict(shot=207739, target_time_ms=3500.,
         load=dict(extrapolated=False, q_parallel_W_m2=59.22328318361029e6,
                   source_probes="S-6+S-7"),
-        field=dict(B_R_phi_Z_T=[.011457493842831274, .9997431756169882, .019552714443303414],
+        field=dict(B_R_phi_Z_T=[.011457493842827233, .9997431756169882, -.019552714443303414],
                    alpha_B_deg=1.1203594105408259),
         outer_strike_point=dict(radius_offset_m=-.016019521713256824))
 
@@ -95,14 +95,12 @@ def test_shot_207739_load_projects_once_onto_tilted_head():
     assert flat["q_perp_W_m2"] == pytest.approx(load["q_parallel_W_m2"]*np.sin(np.radians(load["source_grazing_angle_deg"])))
     # Independent projection using the measured toroidal and vertical components.
     expected = load["q_parallel_W_m2"]*(.9997431756169882*np.sin(np.radians(5))+.019552714443303414*np.cos(np.radians(5)))
-    # With default head_tilt_deg = -5, downward flow along +x is shadowed (q_perp = 0);
-    # flipping head tilt to +5 or toroidal_sign to -1 faces the downward flow directly.
-    assert load["q_perp_W_m2"] == 0.
-    forward = shot_load(replace(g, head_tilt_deg=5), reference_snapshot())
-    assert forward["q_perp_W_m2"] == pytest.approx(expected)
-    assert 6.1 < forward["effective_incidence_deg"] < 6.2
-    reversed_tor = shot_load(g, reference_snapshot(), toroidal_sign=-1)
-    assert reversed_tor["q_perp_W_m2"] == pytest.approx(expected)
+    # With default head_tilt_deg = -5 (top_normal_x > 0), downward flow along -x hits the face directly.
+    assert load["q_perp_W_m2"] == pytest.approx(expected)
+    assert 6.1 < load["effective_incidence_deg"] < 6.2
+    # Flipping head tilt to +5 or toroidal_sign to -1 shadows the surface (q_perp = 0).
+    assert shot_load(replace(g, head_tilt_deg=5), reference_snapshot())["q_perp_W_m2"] == 0.
+    assert shot_load(g, reference_snapshot(), toroidal_sign=-1)["q_perp_W_m2"] == 0.
     flipped = shot_load(g, reference_snapshot(), field_polarity=-1)
     np.testing.assert_allclose(load["magnetic_direction"], -np.array(flipped["magnetic_direction"]))
     np.testing.assert_allclose(load["incoming_direction"], -np.array(flipped["incoming_direction"]))
@@ -158,7 +156,7 @@ def test_rounded_rim_flux_is_projected_with_local_normals():
     from pfc_thermal.dimes_head.west import west_shot_load as shot_load
     from pfc_thermal.dimes_head.west import attach_west_flux as attach_flux
     g = WestSampleGeometry(outer_edge_radius_mm=1.5)
-    load = shot_load(g, reference_snapshot(), toroidal_sign=-1)
+    load = shot_load(g, reference_snapshot())
     meshes = surface_meshes(g)
     unmasked = meshes["outer_upper_fillet"].compute_normals(cell_normals=True, point_normals=False,
                                                             consistent_normals=False)
