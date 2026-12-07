@@ -137,6 +137,7 @@ def main():
 
     if RENDERER == "pyvista":
         from pfc_thermal import head_temperature_grid, render_head_heat_flux, render_head_temperature
+        from pfc_thermal.dimes_head.pyvista import export_plotter_html
         for name, fn, inputs in (
             ("heat_flux_pyvista", render_head_heat_flux, (geometry, q, ALPHA_DEG)),
             ("temperature_pyvista", render_head_temperature, (result,)),
@@ -147,7 +148,7 @@ def main():
                 screenshot=None if INTERACTIVE_3D else OUTDIR / f"{name}.png",
             )
             if EXPORT_HTML:
-                view.export_html(str(OUTDIR / f"{name}.html"))
+                export_plotter_html(view, OUTDIR / f"{name}.html")
             if INTERACTIVE_3D:
                 view.show()
             else:

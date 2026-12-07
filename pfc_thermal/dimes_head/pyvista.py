@@ -144,6 +144,14 @@ triangulate_xy = _triangles
 extrude_wall = _wall
 
 
+def export_plotter_html(plotter, path):
+    """Export an interactive PyVista HTML scene across PyVista 0.44+ and trame-pyvista."""
+    trame = getattr(plotter, "trame", None)
+    if trame is not None and hasattr(trame, "export_html"):
+        return trame.export_html(str(path))
+    return plotter.export_html(str(path))
+
+
 def compute_flux_clim(values, log_scale=False, log_min=None):
     """Compute physical color limits (min, max) [MW/m^2]; zeros never enter a logarithm."""
     arr = np.asarray(values, dtype=float).ravel()

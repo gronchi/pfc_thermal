@@ -26,7 +26,7 @@ openfoam = ["gmsh>=4.12"]
 cad = ["gmsh>=4.12", "meshio>=5.3", "cadquery>=2.8; python_version >= '3.11'"]
 accelerate = ["pyamg>=5.2"]
 render = ["pyvista>=0.44"]
-render-web = ["pyvista[jupyter]>=0.44", "nest_asyncio2>=1.6"]
+render-web = ["pyvista[jupyter]>=0.44", "trame-pyvista", "nest_asyncio2>=1.6"]
 dev = [
     "pytest>=7.0"
 ]

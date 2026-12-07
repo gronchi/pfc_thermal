@@ -17,7 +17,7 @@ from typing import Dict, Optional, Sequence, Tuple, Union
 import numpy as np
 
 from ..dimes_head.geometry import DiMESHeadGeometry
-from ..dimes_head.pyvista import add_head_directions, configure_camera, make_plotter, make_scalar_bar
+from ..dimes_head.pyvista import add_head_directions, configure_camera, export_plotter_html, make_plotter, make_scalar_bar
 
 
 def _pv():
@@ -304,7 +304,7 @@ def render_cad_temperature(
         if out_png is not None:
             p.screenshot(str(out_png))
         if out_html is not None:
-            p.export_html(str(out_html))
+            export_plotter_html(p, out_html)
         if interactive:
             p.show()
         return out_html or out_png
@@ -404,7 +404,7 @@ def render_cad_section_views(
         if out_png is not None:
             p.screenshot(str(out_png))
         if out_html is not None:
-            p.export_html(str(out_html))
+            export_plotter_html(p, out_html)
         if interactive:
             p.show()
         return out_html or out_png
@@ -511,7 +511,7 @@ def render_cad_mesh_section(
         if out_png is not None:
             p.screenshot(str(out_png))
         if out_html is not None:
-            p.export_html(str(out_html))
+            export_plotter_html(p, out_html)
         if interactive:
             p.show()
         return out_html or out_png

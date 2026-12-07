@@ -15,7 +15,7 @@ from pfc_thermal.dimes_head import (
     surface_meshes,
     west_shot_load,
 )
-from pfc_thermal.dimes_head.pyvista import configure_camera, make_plotter, make_scalar_bar
+from pfc_thermal.dimes_head.pyvista import configure_camera, export_plotter_html, make_plotter, make_scalar_bar
 from pfc_thermal.dimes_head.west import attach_west_flux, west_flux_color_limits
 from pfc_thermal.materials import Tungsten
 from pfc_thermal.solver_3d import Solver3D
@@ -154,7 +154,7 @@ def main():
     configure_camera(p, (0.0, 0.0, 0.0), geo.outer_diameter_mm * 1.15)
     p.screenshot(str(OUTDIR / "flux.png"))
     if EXPORT_PYVISTA_HTML:
-        p.export_html(str(OUTDIR / "flux.html"))
+        export_plotter_html(p, OUTDIR / "flux.html")
     if INTERACTIVE_3D:
         p.show()
     else:

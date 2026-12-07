@@ -55,7 +55,8 @@ def plot_snapshot(path, screenshot, interactive=False, html=None):
         plot.enable_parallel_projection()
         plot.reset_camera()
     if html:
-        plot.export_html(str(html))
+        from pfc_thermal.dimes_head.pyvista import export_plotter_html
+        export_plotter_html(plot, html)
     plot.show(screenshot=str(screenshot))
 
 

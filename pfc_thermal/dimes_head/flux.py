@@ -189,6 +189,7 @@ def render_multi_button_flux_3d(
         add_head_directions,
         compute_flux_clim,
         configure_camera,
+        export_plotter_html,
         make_plotter,
         make_scalar_bar,
     )
@@ -321,7 +322,7 @@ def render_multi_button_flux_3d(
     html_path = None
     if html:
         html_path = out / ("flux_log.html" if log_scale else "flux.html")
-        p.export_html(str(html_path))
+        export_plotter_html(p, html_path)
     if interactive:
         p.show()
     else:
