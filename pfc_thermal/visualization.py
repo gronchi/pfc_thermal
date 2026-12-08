@@ -354,6 +354,7 @@ def plot_multi_part_history(
     reference_time_s: Optional[float] = None,
     melting_point_K: Optional[float] = None,
     melting_label: Optional[str] = None,
+    melting_samples: Optional[tuple] = None,
     heat_flux_time: Optional[np.ndarray] = None,
     heat_flux_mw_m2: Optional[np.ndarray] = None,
     heat_flux_label: str = "Incident $q_\\perp$ [MW/m²]",
@@ -391,24 +392,28 @@ def plot_multi_part_history(
         fig = Figure(figsize=(10, 5.5), layout="constrained")
         ax = fig.subplots()
         ax_q = None
+    melt_count = 0
     for entry in curves:
         label, values = entry[0], entry[1]
         y_arr = np.asarray(values, dtype=float)
         style = dict(entry[2]) if len(entry) > 2 and entry[2] else {}
         style.setdefault("lw", 1.4)
         ax.plot(t_arr, y_arr, label=label, **style)
-        if melting_point_K is not None and np.any(y_arr >= melting_point_K):
+        check_melt = melting_samples is None or label in melting_samples
+        if melting_point_K is not None and check_melt and np.any(y_arr >= melting_point_K):
             idx = int(np.argmax(y_arr >= melting_point_K))
             if idx > 0 and y_arr[idx] != y_arr[idx - 1]:
                 frac = (melting_point_K - y_arr[idx - 1]) / (y_arr[idx] - y_arr[idx - 1])
                 t_cross = float(t_arr[idx - 1] + frac * (t_arr[idx] - t_arr[idx - 1]))
             else:
                 t_cross = float(t_arr[idx])
+            dy = 10 if melt_count % 2 == 0 else -18
+            melt_count += 1
             ax.plot(t_cross, melting_point_K, "o", color="#c1121f", ms=6.0, zorder=5)
             ax.annotate(
                 f"{label} melts ({t_cross:.2f} s)",
                 xy=(t_cross, melting_point_K),
-                xytext=(6, 8),
+                xytext=(6, dy),
                 textcoords="offset points",
                 fontsize=8.5,
                 color="#9b111e",
@@ -457,6 +462,7 @@ def plot_sample_history(
     reference_time_s=None,
     melting_point_K=None,
     melting_label=None,
+    melting_samples=None,
     heat_flux_time=None,
     heat_flux_mw_m2=None,
     heat_flux_label="Incident $q_\\perp$ [MW/m²]",
@@ -499,6 +505,7 @@ def plot_sample_history(
         reference_time_s=reference_time_s,
         melting_point_K=melting_point_K,
         melting_label=melting_label,
+        melting_samples=melting_samples,
         heat_flux_time=heat_flux_time,
         heat_flux_mw_m2=heat_flux_mw_m2,
         heat_flux_label=heat_flux_label,
