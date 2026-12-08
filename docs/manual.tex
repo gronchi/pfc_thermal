@@ -50,10 +50,11 @@
 \vspace{12mm}
 {\color{teal}\rule{\linewidth}{1.3pt}}
 \vspace{6mm}
+\InputIfFileExists{version.tex}{}{\newcommand{\pfcversion}{0.2.0}}
 \begin{tabular}{@{}ll}
 Author & G. Ronchi\\
-Documentation revision & 6 December 2026\\
-Package & \code{pfc-thermal}, version 0.1.0\\
+Documentation revision & 8 December 2026\\
+Package & \code{pfc-thermal}, version \pfcversion\\
 Implementation & Python 3D finite volumes, local 1D column, CAD tetrahedral\\
 & finite elements, OpenFOAM case
 \end{tabular}
