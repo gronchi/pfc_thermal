@@ -114,8 +114,9 @@ def main():
         dt=DT,
         T_initial=T_INITIAL,
         snapshot_interval=SNAPSHOT_INTERVAL_S,
+        allow_above_melting=True,
     )
-    peak_snap_idx = int(np.argmax([float(s.max()) for s in result.snapshots]))
+    peak_snap_idx = int(np.argmax(result.temperature.max(axis=1)))
     snap_npz = OUTDIR / "temperature_peak.npz"
     result.save_snapshot(snap_npz, solver, snapshot=peak_snap_idx)
 
@@ -141,6 +142,8 @@ def main():
         result.part_max,
         samples=PLOT_SAMPLES_1D,
         quantity="temperature",
+        melting_point_K=Tungsten.melting_point,
+        melting_label=f"W melt ({Tungsten.melting_point:.0f} K)",
         title=f"WEST coupled CAD/FEM  |  DIII-D {SHOT} full discharge",
         save_path=OUTDIR / "temperature_history.png",
     )

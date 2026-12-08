@@ -140,6 +140,8 @@ def main():
         series_T,
         samples=PLOT_SAMPLES_1D,
         quantity="temperature",
+        melting_point_K=SAMPLE_MATERIAL.melting_point,
+        melting_label=f"W melt ({SAMPLE_MATERIAL.melting_point:.0f} K)",
         title=f"WEST inserts  |  DIII-D {SHOT} full discharge",
         save_path=OUTDIR / "temperature_history.png",
     )

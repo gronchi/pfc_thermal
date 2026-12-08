@@ -352,6 +352,8 @@ def plot_multi_part_history(
     save_path: Optional[str] = None,
     *,
     reference_time_s: Optional[float] = None,
+    melting_point_K: Optional[float] = None,
+    melting_label: Optional[str] = None,
     xlabel: str = "Discharge time [s]",
     ylabel: str = "Maximum temperature [K]",
     title: str = "Multi-sample temperature history",
@@ -369,16 +371,46 @@ def plot_multi_part_history(
         optional (e.g. ``{"ls": "--", "color": ".35"}``).
     save_path : str or Path, optional
         If provided, saves the figure to this path.
+    melting_point_K : float, optional
+        If provided, draws a horizontal dashed melting-point line and marks the
+        first crossing time on any curve exceeding this threshold.
     """
     from matplotlib.figure import Figure
 
+    t_arr = np.asarray(time, dtype=float)
     fig = Figure(figsize=(10, 5.5), layout="constrained")
     ax = fig.subplots()
     for entry in curves:
         label, values = entry[0], entry[1]
+        y_arr = np.asarray(values, dtype=float)
         style = dict(entry[2]) if len(entry) > 2 and entry[2] else {}
         style.setdefault("lw", 1.4)
-        ax.plot(time, values, label=label, **style)
+        ax.plot(t_arr, y_arr, label=label, **style)
+        if melting_point_K is not None and np.any(y_arr >= melting_point_K):
+            idx = int(np.argmax(y_arr >= melting_point_K))
+            if idx > 0 and y_arr[idx] != y_arr[idx - 1]:
+                frac = (melting_point_K - y_arr[idx - 1]) / (y_arr[idx] - y_arr[idx - 1])
+                t_cross = float(t_arr[idx - 1] + frac * (t_arr[idx] - t_arr[idx - 1]))
+            else:
+                t_cross = float(t_arr[idx])
+            ax.plot(t_cross, melting_point_K, "o", color="#c1121f", ms=6.0, zorder=5)
+            ax.annotate(
+                f"{label} melts ({t_cross:.2f} s)",
+                xy=(t_cross, melting_point_K),
+                xytext=(6, 8),
+                textcoords="offset points",
+                fontsize=8.5,
+                color="#9b111e",
+                fontweight="bold",
+            )
+    if melting_point_K is not None:
+        ax.axhline(
+            melting_point_K,
+            color="#c1121f",
+            lw=1.2,
+            ls="--",
+            label=melting_label or f"Melting point ({melting_point_K:.0f} K)",
+        )
     if reference_time_s is not None:
         ax.axvline(reference_time_s, color=".55", lw=0.9)
     ax.set(xlabel=xlabel, ylabel=ylabel, title=title)
@@ -398,6 +430,8 @@ def plot_sample_history(
     ylabel=None,
     title=None,
     reference_time_s=None,
+    melting_point_K=None,
+    melting_label=None,
     save_path=None,
     styles=None,
 ):
@@ -435,6 +469,8 @@ def plot_sample_history(
         ylabel=ylabel,
         title=title,
         reference_time_s=reference_time_s,
+        melting_point_K=melting_point_K,
+        melting_label=melting_label,
         save_path=save_path,
     )
 
