@@ -73,6 +73,10 @@ class SimulationResult:
         """Threshold diagnostic only, not thermodynamic liquid fraction."""
         return self.melt_fraction
 
+    @property
+    def max_energy_residual(self) -> float:
+        return float(np.max(np.abs(self.energy_balance_error_percent)))
+
 
 class Solver3D:
     """Conservative 3D finite volumes; nonlinear implicit or subcycled explicit."""
@@ -196,13 +200,16 @@ class Solver3D:
         clearance = gap.calculate_gap(mean, radius, float(self.mat.alpha_L(mean)))
         return clearance, self.bc.h_contact_side+gap.effective_h_contact(clearance)
 
-    def solve(self, t_total=5., dt=.01, T_initial=300., method="implicit",
-              snapshot_interval=None):
+    def solve(self, t_total=None, dt=.01, T_initial=300., method="implicit",
+              snapshot_interval=None, *, duration=None):
         """Run with endpoint flux/face diagnostics and integrated energy histories.
 
         Implicit forcing is sampled at each step midpoint. Explicit forcing is
         sampled at substep starts. Resolve short plasma events in the input dt.
         """
+        if t_total is not None and duration is not None and not np.isclose(t_total, duration):
+            raise ValueError("Pass either duration or t_total, not conflicting values")
+        t_total = 5.0 if (t_total is None and duration is None) else float(duration if duration is not None else t_total)
         if method not in ("implicit", "explicit"):
             raise ValueError("method must be 'implicit' or 'explicit'")
         if any(not np.isfinite(v) or v <= 0 for v in (t_total, dt, T_initial)):

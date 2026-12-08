@@ -18,7 +18,7 @@ Workflow overview
         - Geometry & solver API
         - When to use
       * - Bare tile or 1D slab
-        - ``PFCSimulation`` (``Solver1D``, ``Solver3D``)
+        - ``SampleSpec`` + ``StructuredMesh`` + ``SampleSimulation`` (or ``PFCSimulation``)
         - Fast scoping, IR flux comparison, liquid-metal CPS (:doc:`model`, :doc:`liquid_metal`)
       * - Single stepped button in graphite
         - ``DiMESHeadGeometry`` + ``DiMESHeadSolver``

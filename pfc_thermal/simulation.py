@@ -20,6 +20,7 @@ import matplotlib.pyplot as plt
 
 from .materials import Material, get_material
 from .geometry import SampleGeometry
+from .mesh import SampleSpec, StructuredMesh
 from .plasma import LangmuirProbeData, PlasmaHeatSource, normalize_jsat_convention
 from .profiles import (
     HeatFluxProfile,
@@ -46,17 +47,22 @@ from .visualization import (
 )
 
 
-class PFCSimulation:
-    """
-    Main driver class for DiMES sample thermal modeling.
+class SampleSimulation:
+    """Single-material 1D/3D structured finite-volume simulation driver.
+
+    Can be initialized either with composed domain objects
+    (``geometry=SampleSpec(...)``, ``mesh=StructuredMesh(...)``,
+    ``material=Tungsten``, ``boundary=BoundaryConditions(...)``,
+    ``plasma_source=PlasmaHeatSource(...)``) or with flat convenience keyword
+    arguments.
 
     Example:
     --------
-    >>> sim = PFCSimulation(
+    >>> sim = SampleSimulation(
     ...     material="tungsten",
     ...     cross_section="circular",
-    ...     diameter=0.0254,       # 1 inch
-    ...     thickness=0.005,       # 5 mm
+    ...     diameter_mm=25.4,       # 1 inch
+    ...     thickness_mm=5.0,       # 5 mm
     ...     toroidal_tilt_deg=5.0,  # 5° tilt increases heat flux
     ...     Te_eV=15.0,
     ...     Jsat=2.0e4,             # 2 A/cm^2 per unit floor area
@@ -65,11 +71,14 @@ class PFCSimulation:
     ...     profile="uniform",      # Homogeneous along X (or "gaussian", "eich")
     ...     h_contact=0.0           # Pure radiation to graphite
     ... )
-    >>> result = sim.run(t_total=5.0, dt=0.01)
-    >>> sim.plot_overview("dimes_w_result.png")
+    >>> result = sim.run(duration=5.0, dt=0.01)
     """
 
     def __init__(self,
+                 # Composed objects (optional; override flat kwargs when supplied)
+                 geometry: Optional[Union[SampleSpec, StructuredMesh, SampleGeometry]] = None,
+                 mesh: Optional[StructuredMesh] = None,
+                 boundary: Optional[BoundaryConditions] = None,
                  # Material
                  material: Union[str, Material] = "tungsten",
                  # Geometry (millimeters)
@@ -128,19 +137,34 @@ class PFCSimulation:
             self.material = deepcopy(self.material)
             self.material.emissivity = sample_emissivity
 
-        # Geometry setup (mm inputs -> SI internal grid)
-        self.geometry = SampleGeometry(
-            cross_section=cross_section,
-            diameter_mm=diameter_mm,
-            width_mm=width_mm,
-            length_mm=length_mm,
-            thickness_mm=thickness_mm,
-            toroidal_tilt_deg=toroidal_tilt_deg,
-            bevel_type=bevel_type,
-            nx=nx,
-            ny=ny,
-            nz=nz
-        )
+        # Geometry & structured mesh setup (composed objects take precedence)
+        if mesh is not None:
+            if not isinstance(mesh, StructuredMesh):
+                raise TypeError(f"mesh must be a StructuredMesh, got {type(mesh).__name__}")
+            self.geometry = mesh
+        elif isinstance(geometry, StructuredMesh):
+            self.geometry = geometry
+        elif isinstance(geometry, SampleSpec):
+            self.geometry = StructuredMesh.from_sample(geometry, nx=nx, ny=ny, nz=nz)
+        elif geometry is not None:
+            raise TypeError(
+                f"SampleSimulation geometry must be SampleSpec, StructuredMesh, or SampleGeometry, got {type(geometry).__name__}"
+            )
+        else:
+            self.geometry = SampleGeometry(
+                cross_section=cross_section,
+                diameter_mm=diameter_mm,
+                width_mm=width_mm,
+                length_mm=length_mm,
+                thickness_mm=thickness_mm,
+                toroidal_tilt_deg=toroidal_tilt_deg,
+                bevel_type=bevel_type,
+                nx=nx,
+                ny=ny,
+                nz=nz
+            )
+        self.mesh = self.geometry
+        self.spec = self.geometry.spec
 
         # Plasma heat source setup
         if plasma_source is not None:
@@ -245,18 +269,23 @@ class PFCSimulation:
         else:
             active_hydraulics = None
 
-        self.boundary = BoundaryConditions(
-            T_vessel=T_vessel,
-            T_graphite=T_graphite,
-            emissivity_graphite=emissivity_graphite,
-            h_contact_side=h_side,
-            h_contact_bottom=h_bottom,
-            gap_model=active_gap_model,
-            evaporation_model=active_evap_model,
-            vapor_shielding_model=active_shielding_model,
-            divertlet_cavity=active_divertlet,
-            cps_hydraulics=active_hydraulics
-        )
+        if boundary is not None:
+            if not isinstance(boundary, BoundaryConditions):
+                raise TypeError(f"boundary must be a BoundaryConditions instance, got {type(boundary).__name__}")
+            self.boundary = boundary
+        else:
+            self.boundary = BoundaryConditions(
+                T_vessel=T_vessel,
+                T_graphite=T_graphite,
+                emissivity_graphite=emissivity_graphite,
+                h_contact_side=h_side,
+                h_contact_bottom=h_bottom,
+                gap_model=active_gap_model,
+                evaporation_model=active_evap_model,
+                vapor_shielding_model=active_shielding_model,
+                divertlet_cavity=active_divertlet,
+                cps_hydraulics=active_hydraulics
+            )
 
         # Solver and latest result cache
         self.solver_3d: Optional[Solver3D] = None
@@ -287,29 +316,33 @@ class PFCSimulation:
                              f"Available: 'uniform', 'gaussian', 'sol_exponential', 'eich'")
 
     def run(self,
-            t_total: float = 5.0,
+            t_total: Optional[float] = None,
             dt: float = 0.01,
             T_initial: float = 300.0,
             method: Literal["implicit", "explicit"] = "implicit",
             snapshot_interval: Optional[float] = None,
-            surface_flux=None) -> SimulationResult:
+            surface_flux=None,
+            *,
+            duration: Optional[float] = None) -> SimulationResult:
         """
         Run 3D finite volume transient thermal simulation.
 
         Parameters:
         -----------
-        t_total : Simulation time [s]
+        t_total / duration : Simulation time [s] (default 5.0 s)
         dt : Time step [s] (default 0.01 s = 10 ms)
         T_initial : Initial sample temperature [K] (default 300 K)
         method : 'implicit' (nonlinear backward Euler) or 'explicit' (CFL subcycling)
         snapshot_interval : Interval to save full 3D temperature fields [s]
-
         surface_flux : Incident normal flux [W/m^2], (nx, ny) array or callable of time returning one.
 
         Returns:
         --------
         result : SimulationResult containing time series, snapshots, and energy balance
         """
+        if t_total is not None and duration is not None and not np.isclose(t_total, duration):
+            raise ValueError("Pass either duration or t_total, not conflicting values")
+        sim_duration = 5.0 if (t_total is None and duration is None) else float(duration if duration is not None else t_total)
         solver = Solver3D(
             geometry=self.geometry,
             material=self.material,
@@ -319,7 +352,7 @@ class PFCSimulation:
             surface_flux=surface_flux
         )
         result = solver.solve(
-            t_total=t_total,
+            t_total=sim_duration,
             dt=dt,
             T_initial=T_initial,
             method=method,
@@ -331,14 +364,16 @@ class PFCSimulation:
         return self.last_result
 
     def run_1d(self,
-               t_total: float = 5.0,
+               t_total: Optional[float] = None,
                dt: float = 0.005,
                T_initial: float = 300.0,
                nz: int = 50,
                x: float = 0.0,
                y: float = 0.0,
                method: Literal["implicit", "explicit"] = "implicit",
-               surface_flux=None) -> Result1D:
+               surface_flux=None,
+               *,
+               duration: Optional[float] = None) -> Result1D:
         """
         Run a local depth column at physical coordinates (x, y), default center.
 
@@ -370,6 +405,9 @@ class PFCSimulation:
                 t, g.toroidal_tilt_deg, g.bevel_type,
                 Y_coord=np.asarray(y), radial_profile_factor=factor))
 
+        if t_total is not None and duration is not None and not np.isclose(t_total, duration):
+            raise ValueError("Pass either duration or t_total, not conflicting values")
+        sim_duration = 5.0 if (t_total is None and duration is None) else float(duration if duration is not None else t_total)
         solver_1d = Solver1D(
             thickness_mm=self.geometry.thickness_mm,
             material=self.material,
@@ -380,7 +418,7 @@ class PFCSimulation:
             surface_flux=local_flux
         )
         result_1d = solver_1d.solve(
-            t_total=t_total,
+            t_total=sim_duration,
             dt=dt,
             T_initial=T_initial,
             method=method
@@ -503,6 +541,101 @@ class PFCSimulation:
         if self.last_result is None:
             raise RuntimeError("Must run simulation before plotting energy. Call sim.run() first.")
         return plot_energy_balance(self.last_result, save_path=save_path, show=show)
+
+
+class PFCSimulation:
+    """Backend-agnostic orchestrator for plasma-facing component thermal simulations.
+
+    Supports any solver backend through a single ``run(duration=..., dt=..., T_initial=...)``
+    interface:
+
+    - **Pre-built solver:** ``PFCSimulation(solver=cad_solver)``,
+      ``PFCSimulation(solver=head_solver)``, ``PFCSimulation(solver=button_solver)``,
+      etc.
+    - **Multi-material coupled head:** ``PFCSimulation(geometry=DiMESHeadGeometry(...), materials={"sample": Tungsten, "head": Graphite}, ...)``.
+    - **Tetrahedral CAD assembly (including actively cooled tiles):**
+      ``PFCSimulation(mesh=cad_mesh, h_contact=750.0, convective_cooling=...)``.
+    - **Single-material sample (composed or legacy flat kwargs):**
+      ``PFCSimulation(material="tungsten", width_mm=100.0, ...)`` or
+      ``PFCSimulation(geometry=SampleSpec(...), mesh=mesh, material=Tungsten, boundary=bc)``
+      transparently delegates to :class:`SampleSimulation`.
+    """
+
+    def __init__(self, *, solver: Optional[Any] = None, materials: Optional[Dict[str, Any]] = None, **kwargs):
+        self._delegate: Optional[SampleSimulation] = None
+        self.solver: Optional[Any] = None
+        self.last_result: Optional[Any] = None
+
+        if solver is not None:
+            if not hasattr(solver, "solve") and not hasattr(solver, "run"):
+                raise TypeError(f"solver must provide a .solve() or .run() method, got {type(solver).__name__}")
+            self.solver = solver
+            return
+
+        geometry = kwargs.get("geometry")
+        mesh = kwargs.get("mesh")
+
+        # Auto-dispatch CADMesh -> CADAssemblySolver
+        if mesh is not None and type(mesh).__name__ == "CADMesh":
+            from .cad.thermal import CADAssemblySolver
+            cad_kwargs = {k: v for k, v in kwargs.items() if k not in ("mesh", "geometry")}
+            self.solver = CADAssemblySolver(mesh, **cad_kwargs)
+            return
+
+        # Auto-dispatch DiMESHeadGeometry / DiMESMultiButtonGeometry -> DiMESHeadSolver
+        if geometry is not None and type(geometry).__name__ in ("DiMESHeadGeometry", "DiMESMultiButtonGeometry"):
+            from .dimes_head.solver import DiMESHeadSolver
+            head_kwargs = {k: v for k, v in kwargs.items() if k != "geometry"}
+            if materials is not None:
+                head_kwargs["materials"] = materials
+            self.solver = DiMESHeadSolver(geometry=geometry, **head_kwargs)
+            return
+
+        if materials is not None:
+            raise ValueError(
+                "materials dict is supported for multi-material geometries (DiMESHeadGeometry, CADMesh); "
+                "for single-material samples pass material=..."
+            )
+
+        # Single-material sample (composed SampleSpec/StructuredMesh or flat legacy kwargs)
+        self._delegate = SampleSimulation(**kwargs)
+
+    def run(self, duration: Optional[float] = None, *args, t_total: Optional[float] = None, **kwargs):
+        """Run the underlying solver backend and cache the result in ``self.last_result``."""
+        if self._delegate is not None:
+            if t_total is not None and duration is not None and not np.isclose(t_total, duration):
+                raise ValueError("Pass either duration or t_total, not conflicting values")
+            sim_dur = duration if duration is not None else t_total
+            if sim_dur is not None:
+                res = self._delegate.run(sim_dur, *args, **kwargs)
+            else:
+                res = self._delegate.run(*args, **kwargs)
+            self.last_result = res
+            return res
+
+        if t_total is not None and duration is not None and not np.isclose(t_total, duration):
+            raise ValueError("Pass either duration or t_total, not conflicting values")
+        sim_duration = duration if duration is not None else t_total
+
+        if hasattr(self.solver, "solve"):
+            if sim_duration is not None:
+                kwargs["duration"] = sim_duration
+            res = self.solver.solve(*args, **kwargs)
+        else:
+            if sim_duration is not None:
+                kwargs["duration"] = sim_duration
+            res = self.solver.run(*args, **kwargs)
+        self.last_result = res
+        return res
+
+    def __getattr__(self, name: str):
+        delegate = self.__dict__.get("_delegate")
+        if delegate is not None:
+            return getattr(delegate, name)
+        solver = self.__dict__.get("solver")
+        if solver is not None and hasattr(solver, name):
+            return getattr(solver, name)
+        raise AttributeError(f"'{type(self).__name__}' object has no attribute '{name}'")
 
 
 # Compatibility with earlier scripts and saved Python objects.

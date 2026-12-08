@@ -1,11 +1,23 @@
 Python API
 ==========
 
-Simulation
-----------
+Simulation, geometry, and cooling
+---------------------------------
 
 .. autoclass:: pfc_thermal.simulation.PFCSimulation
+   :members: run
+
+.. autoclass:: pfc_thermal.simulation.SampleSimulation
    :members: run, run_1d, plot_overview
+
+.. autoclass:: pfc_thermal.mesh.SampleSpec
+   :members: mesh
+
+.. autoclass:: pfc_thermal.mesh.StructuredMesh
+   :members: from_sample
+
+.. autoclass:: pfc_thermal.boundary.ConvectiveCooling
+   :members: coolant_temperature, flux_and_derivative
 
 Results
 -------

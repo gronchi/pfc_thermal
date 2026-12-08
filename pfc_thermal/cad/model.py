@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 from ..materials import MATERIAL_REGISTRY, get_material
 
-BOUNDARIES = {"heated", "side_contact", "vacuum", "bonded", "fixed_temperature", "unassigned"}
+BOUNDARIES = {"heated", "side_contact", "vacuum", "bonded", "fixed_temperature", "convective", "unassigned"}
 MANIFEST_SCHEMA = 2
 
 

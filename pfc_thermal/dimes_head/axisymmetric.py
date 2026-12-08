@@ -31,6 +31,14 @@ class ButtonResult:
     def peak_surface(self):
         return float(self.surface_temperature.max())
 
+    @property
+    def peak_temperature(self) -> float:
+        return float(self.temperatures.max())
+
+    @property
+    def max_energy_residual(self) -> float:
+        return float(np.max(np.abs(self.energy_balance_error)))
+
     def save(self, path):
         np.savez_compressed(
             path,
@@ -128,7 +136,10 @@ class SteppedButtonSolver:
         self.vacuum = self.system.kinds == VACUUM_FACE
         self.r_centers = r[:np.sum(self.top)]
 
-    def solve(self, q_perp, duration=0.2, dt=0.01, T_initial=300.0):
+    def solve(self, q_perp, duration=None, dt=0.01, T_initial=300.0, *, t_total=None):
+        if duration is not None and t_total is not None and not np.isclose(duration, t_total):
+            raise ValueError("Pass either duration or t_total, not conflicting values")
+        duration = 0.2 if (duration is None and t_total is None) else float(duration if duration is not None else t_total)
         flux = q_perp if callable(q_perp) else lambda t: q_perp
         if (not all(np.isfinite(v) for v in (duration, dt, T_initial))
                 or min(duration, dt, T_initial) <= 0):

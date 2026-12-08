@@ -25,6 +25,7 @@ from .materials import (
     MATERIAL_REGISTRY
 )
 from .geometry import SampleGeometry
+from .mesh import SampleSpec, StructuredMesh
 from .plasma import LangmuirProbeData, PlasmaHeatSource, JSAT_CONVENTIONS
 from .profiles import (
     HeatFluxProfile,
@@ -36,10 +37,10 @@ from .profiles import (
     SpatioTemporalProfile,
     CustomProfile
 )
-from .boundary import BoundaryConditions, GapClosureModel, STEFAN_BOLTZMANN
+from .boundary import BoundaryConditions, ConvectiveCooling, GapClosureModel, STEFAN_BOLTZMANN
 from .solver_3d import Solver3D, SimulationResult
 from .solver_1d import Solver1D, Result1D
-from .simulation import PFCSimulation
+from .simulation import PFCSimulation, SampleSimulation
 from .calibration import fit_contact_conductance, FitResult
 from .visualization import (
     setup_plot_style,
@@ -89,7 +90,7 @@ from .dimes_head.pyvista import (
     render_head_heat_flux, render_head_temperature,
 )
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 __all__ = [
     "plot_button_section", "button_section_vertices", "interactive_button_section",
     "head_surface_meshes", "head_heat_flux_meshes", "head_temperature_grid",
@@ -97,6 +98,10 @@ __all__ = [
     "DiMESHeadGeometry", "DiMESHeadSolver", "HeadResult", "RearSupport",
     "plot_head_heat_flux", "plot_head_temperature",
     "PFCSimulation",
+    "SampleSimulation",
+    "SampleSpec",
+    "StructuredMesh",
+    "ConvectiveCooling",
     "LiquidMetal",
     "Lithium",
     "Tin",

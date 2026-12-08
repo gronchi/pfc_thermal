@@ -229,6 +229,14 @@ class AssemblyResult:
     solve_seconds: float
     iterations: int
 
+    @property
+    def peak_temperature(self) -> float:
+        return float(max(np.max(v) for v in self.part_max.values()))
+
+    @property
+    def max_energy_residual(self) -> float:
+        return float(np.max(np.abs(self.balance_error_J)))
+
     def part_temperature(self, solver, name, snapshot=-1):
         """(global mesh node ids, temperatures [K]) of one part at a snapshot."""
         return solver.part_nodes[name], self.temperature[snapshot][solver.part_dofs[name]]
@@ -274,9 +282,10 @@ class CADAssemblySolver:
     rescaling and Picard/CG stepping follow CADPartSolver.
     """
     INTERFACE_LAWS = ("bonded", "side_contact", "vacuum")
-    EXTERNAL_LAWS = ("heated", "vacuum", "fixed_temperature")
+    EXTERNAL_LAWS = ("heated", "vacuum", "fixed_temperature", "convective")
 
-    def __init__(self, mesh, h_contact=750., T_vessel=300., T_fixed=300., exact_measures=True):
+    def __init__(self, mesh, h_contact=750., T_vessel=300., T_fixed=300.,
+                 exact_measures=True, convective_cooling=None):
         if not np.isfinite(h_contact) or h_contact < 0:
             raise ValueError("Contact conductance must be finite and nonnegative")
         if not np.isfinite(T_fixed) or T_fixed <= 0:
@@ -284,6 +293,7 @@ class CADAssemblySolver:
         begun = perf_counter()
         self.mesh, self.h_contact, self.T_fixed = mesh, float(h_contact), float(T_fixed)
         self.boundary = BoundaryConditions(T_vessel=T_vessel)
+        self.convective_cooling = convective_cooling
         self.part_names = list(mesh.part_names)
         parts = [mesh.assembly.parts[name] for name in self.part_names]
         self.materials = [part.material for part in parts]
@@ -329,6 +339,7 @@ class CADAssemblySolver:
         first, second = shared[0::2], shared[1::2]
         external = np.flatnonzero(counts[inverse] == 1)
         self.heated_area, self.vacuum_area = np.zeros(n_entries), np.zeros(n_entries)
+        self.convective_area = np.zeros(n_entries)
         self.heated_faces = []  # (part_name, global_tri_nodes, entry_tri_ids, area_m2, scale)
         self.measure_scale, fixed, bonded, pairs = {}, [], [], []
         for g, (name, kind) in enumerate(groups):
@@ -344,10 +355,19 @@ class CADAssemblySolver:
             area = areas(stacked[rows])
             scale = _measure_scale(cad_area(parts[index[name]], kind, None), area.sum(), f"{name}/{kind}") if exact_measures else 1.
             self.measure_scale[f"{name}/{kind}"] = scale
-            target = self.heated_area if kind == "heated" else self.vacuum_area
+            if kind == "heated":
+                target = self.heated_area
+            elif kind == "convective":
+                target = self.convective_area
+            else:
+                target = self.vacuum_area
             target += np.bincount(nodes.ravel(), np.repeat(scale*area/3, 3), n_entries)
             if kind == "heated":
                 self.heated_faces.append((name, stacked[rows].copy(), nodes.copy(), area.copy(), float(scale)))
+        if np.any(self.convective_area > 0) and self.convective_cooling is None:
+            raise ValueError(
+                "Mesh contains 'convective' faces; pass convective_cooling=ConvectiveCooling(h_coolant=..., T_coolant=...)"
+            )
         for ga, gb in np.unique(np.c_[group[first], group[second]], axis=0):
             (name_a, kind), (name_b, kind_b) = groups[ga], groups[gb]
             if kind != kind_b or name_a == name_b:
@@ -525,8 +545,8 @@ class CADAssemblySolver:
         self._work_csr.data = data
         return self._work_csr
 
-    def _operator(self, T, vessel):
-        """Element conductivity, pair conductance/tangent, and external radiation h/tangent."""
+    def _operator(self, T, vessel, t=0.0):
+        """Element conductivity, pair conductance/tangent, external radiation, and convective cooling."""
         mean = T[self.cells].mean(axis=1)
         k = np.empty(len(self.cells))
         for i, material in enumerate(self.materials):
@@ -534,7 +554,7 @@ class CADAssemblySolver:
             k[element] = material.k(mean[element])
         if np.any(~np.isfinite(k)) or np.any(k <= 0):
             raise ValueError("Conductivity must be finite and positive")
-        eps = self._per_part(lambda material, t: material.eps(t), T)
+        eps = self._per_part(lambda material, t_val: material.eps(t_val), T)
         Ta, Tb = np.maximum(T[self.pair_a], 10.), np.maximum(T[self.pair_b], 10.)
         factor = gap_factor(eps[self._pair_entries[0]], eps[self._pair_entries[1]])
         g = self.pair_area*(self.pair_h+factor*STEFAN_BOLTZMANN*(Ta+Tb)*(Ta*Ta+Tb*Tb))
@@ -543,7 +563,19 @@ class CADAssemblySolver:
         ext_area_eps = (self.heated_area+self.vacuum_area)*eps*STEFAN_BOLTZMANN
         h = ext_area_eps*(entry_T+vessel)*(entry_T**2+vessel**2)
         h_jac = ext_area_eps*4.0*entry_T**3
-        return k, g, g_jac, np.bincount(self.entry_dof, h, self.n_dofs), np.bincount(self.entry_dof, h_jac, self.n_dofs)
+        if self.convective_cooling is not None and np.any(self.convective_area > 0):
+            q_c, dq_c = self.convective_cooling.flux_and_derivative(entry_T, t)
+            q_conv = np.bincount(self.entry_dof, self.convective_area * q_c, self.n_dofs)
+            q_conv_jac = np.bincount(self.entry_dof, self.convective_area * dq_c, self.n_dofs)
+        else:
+            q_conv = np.zeros(self.n_dofs)
+            q_conv_jac = np.zeros(self.n_dofs)
+        return (
+            k, g, g_jac,
+            np.bincount(self.entry_dof, h, self.n_dofs),
+            np.bincount(self.entry_dof, h_jac, self.n_dofs),
+            q_conv, q_conv_jac,
+        )
 
     def _linear_solve_delta(self, matrix, rhs, rtol=1e-10, preconditioner=None):
         """Solve SPD update system matrix @ delta = rhs with fixed DOFs zeroed."""
@@ -561,9 +593,12 @@ class CADAssemblySolver:
             delta = spsolve(matrix.tocsc(), rhs_mod)
         return delta
 
-    def solve(self, q_perp=0., duration=.2, dt=.01, T_initial=300., tolerance_K=1e-7,
+    def solve(self, q_perp=0., duration=None, dt=.01, T_initial=300., tolerance_K=1e-7,
               snapshot_interval=None, nodal_power=None, allow_above_melting=False,
-              preconditioner="auto"):
+              preconditioner="auto", *, t_total=None):
+        if duration is not None and t_total is not None and not np.isclose(duration, t_total):
+            raise ValueError("Pass either duration or t_total, not conflicting values")
+        duration = 0.2 if (duration is None and t_total is None) else float(duration if duration is not None else t_total)
         if (not all(np.isfinite(v) and v > 0 for v in (duration, dt, T_initial, tolerance_K))):
             raise ValueError("Positive finite integration parameters required")
         if preconditioner not in ("auto", "jacobi", "amg"):
@@ -607,7 +642,7 @@ class CADAssemblySolver:
             res_tol = max(1e-7, load_scale*1e-8)
             last_change = np.inf
             for iteration in range(100):
-                k, g, g_jac, h, h_jac = self._operator(T, vessel)
+                k, g, g_jac, h, h_jac, q_conv, q_conv_jac = self._operator(T, vessel, t)
                 storage = np.bincount(self.entry_dof, mass*self._enthalpy(T, previous), self.n_dofs)/step
                 tet_data = np.bincount(self._tet_scatter, weights=(self.unit_stiffness*k[:, None, None]).ravel(),
                                        minlength=self._nnz)
@@ -617,7 +652,7 @@ class CADAssemblySolver:
                     self._work_csr.data = tet_data + pair_data
                 else:
                     self._work_csr.data = tet_data
-                residual = storage + self._work_csr@T + h*(T-vessel) - load
+                residual = storage + self._work_csr@T + h*(T-vessel) + q_conv - load
                 res_free = float(np.max(np.abs(residual[~self.fixed]), initial=0.))
                 if res_free < res_tol and (iteration == 0 or last_change < max(tolerance_K, 1e-4)):
                     break
@@ -629,7 +664,7 @@ class CADAssemblySolver:
                         minlength=self._nnz)
                 else:
                     jac_data = tet_data.copy()
-                jac_data[self._diagonal] += capacity + h_jac
+                jac_data[self._diagonal] += capacity + h_jac + q_conv_jac
                 self._work_csr.data = jac_data
                 J = self._work_csr
                 if use_amg and amg_precond is None:
@@ -656,8 +691,8 @@ class CADAssemblySolver:
                 raise RuntimeError("Nonlinear thermal step did not converge")
             incoming.append(incoming[-1]+step*float(load.sum()))
             radiated.append(radiated[-1]+step*float(np.sum(h*(T-vessel))))
-            # Heat a fixed-temperature face must remove to stay at T_fixed.
-            removed.append(removed[-1]-step*float(residual[self.fixed].sum()))
+            # Heat removed by fixed-temperature faces and active convective cooling.
+            removed.append(removed[-1]+step*float(np.sum(q_conv[~self.fixed]))-step*float(residual[self.fixed].sum()))
             internal.append(float(np.sum(mass*self._enthalpy(T, reference))))
             for name, dofs in self.heated_dofs.items():
                 surface[name].append(float(T[dofs].max()))

@@ -89,6 +89,62 @@ class GapClosureModel:
 
 
 @dataclass
+class ConvectiveCooling:
+    """Active convective cooling boundary law (e.g. water/He-cooled CuCrZr tube bore).
+
+    Models ``q_cool = h_coolant(T_wall, t) * (T_wall - T_coolant(t))`` [W/m²].
+
+    Parameters
+    ----------
+    h_coolant : float or callable
+        Heat transfer coefficient [W/(m²·K)], either a nonnegative constant or a
+        callable ``h(T_wall, t)`` (e.g. Sieder-Tate / subcooled boiling correlation).
+    T_coolant : float or callable
+        Bulk coolant temperature [K], constant or callable ``T_coolant(t)``.
+    """
+
+    h_coolant: Union[float, Callable[[np.ndarray, float], np.ndarray]] = 5.0e4
+    T_coolant: Temperature = 323.15
+
+    def __post_init__(self):
+        if not callable(self.h_coolant):
+            val = float(self.h_coolant)
+            if not np.isfinite(val) or val < 0.0:
+                raise ValueError("h_coolant must be finite and nonnegative")
+            self.h_coolant = val
+        if not callable(self.T_coolant):
+            val = float(self.T_coolant)
+            if not np.isfinite(val) or val <= 0.0:
+                raise ValueError("T_coolant must be finite and positive")
+            self.T_coolant = val
+
+    def coolant_temperature(self, t: float = 0.0) -> float:
+        temp = float(self.T_coolant(t)) if callable(self.T_coolant) else float(self.T_coolant)
+        if not np.isfinite(temp) or temp <= 0.0:
+            raise ValueError("T_coolant must be finite and positive")
+        return temp
+
+    def flux_and_derivative(
+        self, T_wall: np.ndarray, t: float = 0.0
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Return ``(q_cool [W/m²], dq_cool/dT [W/(m²·K)])`` at wall temperatures ``T_wall``."""
+        T = np.asarray(T_wall, dtype=float)
+        Tc = self.coolant_temperature(t)
+        if not callable(self.h_coolant):
+            h = float(self.h_coolant)
+            return h * (T - Tc), np.full_like(T, h, dtype=float)
+        h0 = np.asarray(self.h_coolant(T, t), dtype=float)
+        if np.any(~np.isfinite(h0)) or np.any(h0 < 0.0):
+            raise ValueError("h_coolant(T_wall, t) must be finite and nonnegative")
+        q0 = h0 * (T - Tc)
+        dT = np.maximum(1e-4, 1e-5 * np.abs(T))
+        qp = np.asarray(self.h_coolant(T + dT, t), dtype=float) * (T + dT - Tc)
+        qm = np.asarray(self.h_coolant(T - dT, t), dtype=float) * (T - dT - Tc)
+        dq = np.maximum((qp - qm) / (2.0 * dT), 0.0)
+        return q0, dq
+
+
+@dataclass
 class BoundaryConditions:
     """
     Thermal boundary conditions for a DiMES sample in tokamak vacuum surrounded by graphite.

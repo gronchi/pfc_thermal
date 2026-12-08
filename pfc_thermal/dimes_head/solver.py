@@ -55,6 +55,21 @@ class HeadResult:
             return self.sample_peak_history
         return self.temperatures[:, self.solver.is_sample].max(axis=1)
 
+    @property
+    def peak_temperature(self) -> float:
+        return float(np.max(self.sample_peak))
+
+    @property
+    def max_energy_residual(self) -> float:
+        return float(np.max(np.abs(self.energy_balance_error)))
+
+    @property
+    def part_max(self) -> dict:
+        return {
+            "sample": np.asarray(self.sample_peak, dtype=float),
+            "holder": np.asarray(self.temperatures[:, ~self.solver.is_sample].max(axis=1), dtype=float),
+        }
+
     def save_snapshot(self, path, snapshot=-1):
         """Save a single 3D clipped-cell FV temperature snapshot to NPZ."""
         s = self.solver
@@ -83,8 +98,15 @@ class DiMESHeadSolver:
     def __init__(self, geometry=None, spacing_mm=1.0, dz_mm=0.5,
                  h_side=750., supports=(), T_vessel=300., T_rear=300.,
                  background_flux=0., h_lip=None, sample_spacing_mm=None, surface_dz_mm=None,
-                 sample_material=None, holder_material=None):
+                 sample_material=None, holder_material=None, materials=None):
         self.geometry = geometry or DiMESHeadGeometry()
+        if materials is not None:
+            from ..materials import get_material
+            mat_map = {str(k).lower(): get_material(v) for k, v in materials.items()}
+            if sample_material is None and "sample" in mat_map:
+                sample_material = mat_map["sample"]
+            if holder_material is None:
+                holder_material = mat_map.get("holder", mat_map.get("head"))
         self.sample_material = sample_material if sample_material is not None else Tungsten
         self.holder_material = holder_material if holder_material is not None else Graphite
         if any(not np.isfinite(v) or v <= 0 for v in (spacing_mm, dz_mm)):
@@ -226,8 +248,9 @@ class DiMESHeadSolver:
         projection = np.maximum(-f[:, 7]*np.cos(a)+f[:, 8]*np.sin(a), 0.)
         return np.where(exposed, self.background_flux+q_parallel*projection*visible, 0.)
 
-    def solve(self, t_total=1., dt=.02, q_parallel=40e6, alpha_deg=1.5, T_initial=300.,
-              preconditioner="jacobi", blas_threads=1, snapshot_interval=None, face_flux=None):
+    def solve(self, t_total=None, dt=.02, q_parallel=40e6, alpha_deg=1.5, T_initial=300.,
+              preconditioner="jacobi", blas_threads=1, snapshot_interval=None, face_flux=None,
+              *, duration=None):
         """Backward Euler with conservative sensible enthalpy and nonlinear radiation.
 
         q_parallel and alpha_deg can be scalars or callables of time [s].
@@ -237,6 +260,9 @@ class DiMESHeadSolver:
         Jacobi is the default; auto uses PyAMG when installed, otherwise Jacobi.
         A single BLAS thread avoids oversubscription on sparse/vector operations.
         """
+        if t_total is not None and duration is not None and not np.isclose(t_total, duration):
+            raise ValueError("Pass either duration or t_total, not conflicting values")
+        t_total = 1.0 if (t_total is None and duration is None) else float(duration if duration is not None else t_total)
         if preconditioner not in ("auto", "jacobi", "amg"):
             raise ValueError("preconditioner must be auto, jacobi or amg")
         if preconditioner == "auto":

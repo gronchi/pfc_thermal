@@ -34,6 +34,12 @@ class Result1D:
     dryout_occurred: bool = False
     dryout_time: Optional[float] = None
 
+    @property
+    def max_energy_residual(self) -> float:
+        if self.energy_in is None or self.energy_lost is None or self.energy_internal_change is None:
+            return 0.0
+        return float(np.max(np.abs(self.energy_in - self.energy_lost - self.energy_internal_change)))
+
 
 class Solver1D:
     """A unit-area local column, with insulated sides and resolved face temperatures."""
@@ -69,7 +75,10 @@ class Solver1D:
             raise ValueError("Surface heat flux must be finite and nonnegative")
         return np.array([q, 0.])
 
-    def solve(self, t_total=5., dt=.005, T_initial=300., method="implicit"):
+    def solve(self, t_total=None, dt=.005, T_initial=300., method="implicit", *, duration=None):
+        if t_total is not None and duration is not None and not np.isclose(t_total, duration):
+            raise ValueError("Pass either duration or t_total, not conflicting values")
+        t_total = 5.0 if (t_total is None and duration is None) else float(duration if duration is not None else t_total)
         if method not in ("implicit", "explicit"):
             raise ValueError("method must be 'implicit' or 'explicit'")
         if any(not np.isfinite(v) or v <= 0 for v in (t_total, dt, T_initial)):

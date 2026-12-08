@@ -1,0 +1,167 @@
+"""Tests for the v0.2.0 modular architecture (SampleSpec, StructuredMesh, SampleSimulation, PFCSimulation, ConvectiveCooling)."""
+import numpy as np
+import pytest
+
+import pfc_thermal
+from pfc_thermal import (
+    BoundaryConditions,
+    ConvectiveCooling,
+    DiMESHeadGeometry,
+    PFCSimulation,
+    PlasmaHeatSource,
+    SampleGeometry,
+    SampleSimulation,
+    SampleSpec,
+    StructuredMesh,
+    Tungsten,
+)
+
+
+def test_version_is_0_2_0():
+    assert pfc_thermal.__version__ == "0.2.0"
+
+
+def test_sample_spec_and_structured_mesh_match_sample_geometry():
+    for cross_section in ("circular", "square"):
+        spec = SampleSpec(
+            cross_section=cross_section,
+            diameter_mm=25.4,
+            width_mm=20.0 if cross_section == "square" else None,
+            length_mm=15.0 if cross_section == "square" else None,
+            thickness_mm=5.0,
+            toroidal_tilt_deg=5.0,
+            bevel_type="uniform",
+        )
+        mesh = spec.mesh(nx=11, ny=9, nz=5)
+        legacy = SampleGeometry(
+            cross_section=cross_section,
+            diameter_mm=25.4,
+            width_mm=20.0 if cross_section == "square" else None,
+            length_mm=15.0 if cross_section == "square" else None,
+            thickness_mm=5.0,
+            toroidal_tilt_deg=5.0,
+            bevel_type="uniform",
+            nx=11,
+            ny=9,
+            nz=5,
+        )
+        assert isinstance(mesh, StructuredMesh)
+        assert isinstance(legacy, StructuredMesh)
+        np.testing.assert_allclose(mesh.cell_area, legacy.cell_area)
+        np.testing.assert_allclose(mesh.cell_volumes, legacy.cell_volumes)
+        np.testing.assert_allclose(mesh.centroid_x, legacy.centroid_x)
+        np.testing.assert_allclose(mesh.centroid_y, legacy.centroid_y)
+        assert mesh.top_area == pytest.approx(legacy.top_area)
+
+
+def test_sample_simulation_composed_matches_flat_kwargs():
+    spec = SampleSpec(cross_section="square", width_mm=20.0, length_mm=20.0, thickness_mm=5.0, bevel_type="flat")
+    mesh = StructuredMesh.from_sample(spec, nx=5, ny=5, nz=4)
+    bc = BoundaryConditions(T_vessel=300.0, T_graphite=300.0, h_contact_side=250.0, h_contact_bottom=250.0)
+    src = PlasmaHeatSource(q_parallel=20e6, alpha_B_deg=3.0)
+
+    sim_composed = SampleSimulation(geometry=spec, mesh=mesh, material=Tungsten, boundary=bc, plasma_source=src)
+    sim_flat = PFCSimulation(
+        material="tungsten",
+        cross_section="square",
+        width_mm=20.0,
+        length_mm=20.0,
+        thickness_mm=5.0,
+        bevel_type="flat",
+        nx=5,
+        ny=5,
+        nz=4,
+        q_parallel=20e6,
+        alpha_B_deg=3.0,
+        h_contact=250.0,
+        T_vessel=300.0,
+        T_graphite=300.0,
+    )
+
+    r1 = sim_composed.run(duration=0.04, dt=0.02, T_initial=300.0)
+    r2 = sim_flat.run(t_total=0.04, dt=0.02, T_initial=300.0)
+    np.testing.assert_allclose(r1.T_max_surface, r2.T_max_surface, rtol=1e-12)
+    assert r1.max_energy_residual < 1e-6
+
+    # Also check 1D duration alias
+    r1d = sim_composed.run_1d(duration=0.04, dt=0.02, nz=8, T_initial=300.0)
+    assert r1d.time[-1] == pytest.approx(0.04)
+    assert r1d.max_energy_residual < 1e-6
+
+
+def test_agnostic_pfc_simulation_with_dimes_head_materials_and_axisymmetric():
+    from pfc_thermal.dimes_head import SteppedButtonSolver, WestSampleGeometry
+
+    # Multi-material DiMES head via PFCSimulation
+    head_geo = DiMESHeadGeometry(tilt_deg=0.0)
+    sim_head = PFCSimulation(
+        geometry=head_geo,
+        materials={"sample": "tungsten", "head": "graphite"},
+        spacing_mm=3.0,
+        dz_mm=2.0,
+    )
+    res_head = sim_head.run(duration=0.04, dt=0.02, q_parallel=20e6, alpha_deg=2.0)
+    assert res_head.peak_temperature > 300.0
+    assert res_head.max_energy_residual < 1e-6
+    assert set(res_head.part_max) == {"sample", "holder"}
+
+    # Pre-built SteppedButtonSolver via PFCSimulation(solver=...)
+    btn_solver = SteppedButtonSolver(WestSampleGeometry(), dr_mm=0.5, dz_mm=0.5)
+    sim_btn = PFCSimulation(solver=btn_solver)
+    res_btn = sim_btn.run(duration=0.04, dt=0.02, q_perp=5e6, T_initial=300.0)
+    assert res_btn.peak_temperature > 300.0
+    assert res_btn.max_energy_residual < 1e-6
+
+
+def test_cad_convective_cooling_energy_balance_and_steady_state(tmp_path):
+    pytest.importorskip("gmsh")
+    pytest.importorskip("meshio")
+    from pfc_thermal.cad import CADAssembly, MeshOptions, mesh_assembly
+    from pfc_thermal.cad.builders import _write_gmsh_step_with_names
+    from pfc_thermal.cad.model import gmsh_session
+    from pfc_thermal.materials import Material
+
+    # Build a simple 10x10x5 mm constant-property slab (k=100, rho=1000, cp=500, eps=0)
+    slab_mat = Material(
+        name="TestSlab",
+        density=1000.0,
+        thermal_conductivity=100.0,
+        specific_heat=500.0,
+        emissivity=0.0,
+        melting_point=5000.0,
+    )
+    step_path = tmp_path / "slab.step"
+    with gmsh_session() as gmsh:
+        gmsh.model.add("slab")
+        box = gmsh.model.occ.addBox(0.0, 0.0, 0.0, 10.0, 10.0, 5.0)
+        _write_gmsh_step_with_names(gmsh, [("tile", box)], step_path, assembly_name="slab")
+
+    assy = CADAssembly.from_step(step_path, manifest=False)
+    part = assy.parts["tile"]
+    part.assign_material(slab_mat)
+    for s in part.surfaces:
+        if np.isclose(s.center_mm[2], 5.0, atol=1e-3):
+            s.kind = "heated"
+        elif np.isclose(s.center_mm[2], 0.0, atol=1e-3):
+            s.kind = "convective"
+        else:
+            s.kind = "vacuum"
+    assy.auto_name_surfaces()
+    assy.save_manifest()
+
+    mesh = mesh_assembly(assy, MeshOptions(sample_size_mm=2.5, head_size_mm=2.5, threads=1))
+    # Reloaded manifest uses custom material name; re-assign slab_mat
+    mesh.assembly.parts["tile"].assign_material(slab_mat)
+
+    h_cool = 2.0e4  # W/(m^2 K)
+    T_cool = 320.0  # K
+    q_in = 1.0e6    # W/m^2
+    cooling = ConvectiveCooling(h_coolant=h_cool, T_coolant=T_cool)
+
+    sim = PFCSimulation(mesh=mesh, convective_cooling=cooling, T_vessel=300.0, T_fixed=300.0)
+    res = sim.run(duration=3.0, dt=0.1, q_perp=q_in, T_initial=T_cool)
+
+    # Analytical 1D steady state: T_bottom = T_cool + q/h = 370 K; T_top = T_bottom + q*L/k = 420 K
+    T_top_expected = T_cool + q_in / h_cool + q_in * 0.005 / 100.0
+    assert res.peak_temperature == pytest.approx(T_top_expected, rel=1e-3)
+    assert res.max_energy_residual < 1e-6
