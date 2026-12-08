@@ -30,7 +30,7 @@ Workflow overview
         - ``hexagonal_button_layout`` + ``DiMESMultiButtonGeometry`` + ``DiMESHeadSolver``
         - Full 7-button head with directional flux and shadowing
       * - Exact B-rep CAD assembly (FEM)
-        - ``build_dimes_head_cad`` / ``build_west_cad`` + ``load_or_mesh_assembly`` + ``CADAssemblySolver``
+        - ``build_dimes_head_cad`` / ``build_tilted_head_cad`` + ``load_or_mesh_assembly`` + ``CADAssemblySolver``
         - Inclined ramps, retaining lips, open rear cavities, tilted holders (:doc:`cad_fem`)
 
    All public geometry and mesh spacing parameters use **millimeters**

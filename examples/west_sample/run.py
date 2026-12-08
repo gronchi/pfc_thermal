@@ -12,14 +12,14 @@ from pfc_thermal.diiid import fetch_shot_history
 from pfc_thermal.diiid.head_snapshot import fetch_head_snapshot, save_head_snapshot
 from pfc_thermal.dimes_head import (
     SteppedButtonSolver,
-    WestSampleGeometry,
-    plot_west_geometry,
-    prepare_west_shot_load,
+    TiltedInsertHeadGeometry,
+    plot_tilted_head_geometry,
+    prepare_tilted_head_shot_load,
+    project_tilted_head_load,
     surface_meshes,
-    west_shot_load,
 )
 from pfc_thermal.dimes_head.pyvista import configure_camera, export_plotter_html, make_plotter, make_scalar_bar
-from pfc_thermal.dimes_head.west import attach_west_flux, west_flux_color_limits
+from pfc_thermal.dimes_head.tilted_head import attach_tilted_head_flux, tilted_head_flux_color_limits
 from pfc_thermal.materials import Tungsten
 from pfc_thermal.solver_3d import Solver3D
 from pfc_thermal.tools import BinnedFlux
@@ -59,8 +59,8 @@ def main():
     # -----------------------------------------------------------------------
     # 2. Geometry, Materials & Mesh
     # -----------------------------------------------------------------------
-    geo = WestSampleGeometry(head_tilt_deg=HEAD_TILT_DEG)
-    plot_west_geometry(geo, save_path=OUTDIR / "geometry_2d.png")
+    geo = TiltedInsertHeadGeometry(head_tilt_deg=HEAD_TILT_DEG)
+    plot_tilted_head_geometry(geo, save_path=OUTDIR / "geometry_2d.png")
     sim = PFCSimulation(
         material=SAMPLE_MATERIAL,
         cross_section="square",
@@ -98,7 +98,7 @@ def main():
     raw = fetch_shot_history(
         SHOT, PROBES, cache_path=OUTDIR / f"shot_{SHOT}_history.npz", refresh=REFRESH_DATA
     )
-    edges, parallel, perpendicular, _ = prepare_west_shot_load(raw, geo, dt=DT)
+    edges, parallel, perpendicular, _ = prepare_tilted_head_shot_load(raw, geo, dt=DT)
     duration_s = float(edges[-1] - edges[0])
     flux_fn = BinnedFlux(edges, perpendicular, relative=True)
 
@@ -108,7 +108,7 @@ def main():
         save_head_snapshot(snapshot, snap_path)
     else:
         snapshot = json.loads(snap_path.read_text(encoding="utf8"))
-    load = west_shot_load(geo, snapshot)
+    load = project_tilted_head_load(geo, snapshot)
     q_perp_snap = load["q_perp_W_m2"]
 
     # -----------------------------------------------------------------------
@@ -151,8 +151,8 @@ def main():
     )
 
     meshes = surface_meshes(geo, world=True)
-    attach_west_flux(geo, meshes, q_perp_snap, load)
-    clim = west_flux_color_limits(meshes)
+    attach_tilted_head_flux(geo, meshes, q_perp_snap, load)
+    clim = tilted_head_flux_color_limits(meshes)
     p = make_plotter(off_screen=not INTERACTIVE_3D)
     first = True
     for name, mesh in meshes.items():

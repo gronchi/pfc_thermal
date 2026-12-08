@@ -17,7 +17,7 @@ Install the optional dependencies:
 CAD generation, imprinting, and face laws
 -----------------------------------------
 
-Parametric B-rep builders (``build_dimes_head_cad`` and ``build_west_cad``)
+Parametric B-rep builders (``build_dimes_head_cad`` and ``build_tilted_head_cad``)
 export millimeter STEP assemblies, imprint shared part interfaces via Gmsh,
 classify every face as ``heated``, ``side_contact``, ``bonded``, ``vacuum``,
 ``fixed_temperature``, or ``convective`` (active coolant bore via

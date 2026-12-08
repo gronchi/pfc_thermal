@@ -13,12 +13,12 @@ from pfc_thermal.cad.pyvista import render_cad_snapshot
 from pfc_thermal.cad.thermal import CADAssemblySolver
 from pfc_thermal.diiid import fetch_shot_history
 from pfc_thermal.dimes_head import (
-    WestSampleGeometry,
-    build_west_cad,
-    plot_west_geometry,
-    prepare_west_shot_load,
+    TiltedInsertHeadGeometry,
+    build_tilted_head_cad,
+    plot_tilted_head_geometry,
+    prepare_tilted_head_shot_load,
+    require_exposed_inserts,
 )
-from pfc_thermal.dimes_head.west import require_exposed_west_inserts
 from pfc_thermal.materials import Graphite, Tungsten
 from pfc_thermal.tools import BinnedFlux
 from pfc_thermal.visualization import plot_sample_history
@@ -81,14 +81,14 @@ def main():
     # -----------------------------------------------------------------------
     # 2. Geometry, Materials & Adaptive Tetrahedral Mesh
     # -----------------------------------------------------------------------
-    geo = WestSampleGeometry(head_tilt_deg=HEAD_TILT_DEG)
-    plot_west_geometry(geo, save_path=OUTDIR / "geometry_2d.png")
-    require_exposed_west_inserts(geo)
+    geo = TiltedInsertHeadGeometry(head_tilt_deg=HEAD_TILT_DEG)
+    plot_tilted_head_geometry(geo, save_path=OUTDIR / "geometry_2d.png")
+    require_exposed_inserts(geo)
     assembly, mesh, cad_s = load_or_mesh_assembly(
         OUTDIR / "head.step",
         OUTDIR / "head.vtu",
         MeshOptions(sample_size_mm=SAMPLE_SIZE_MM, head_size_mm=HEAD_SIZE_MM, threads=GMSH_THREADS),
-        builder_fn=lambda p: build_west_cad(p, geo),
+        builder_fn=lambda p: build_tilted_head_cad(p, geo),
         reuse=REUSE_MESH,
         msh_path=OUTDIR / "head.msh",
         material_overrides=PART_MATERIALS,
@@ -107,7 +107,7 @@ def main():
     raw = fetch_shot_history(
         SHOT, PROBES, cache_path=OUTDIR / f"shot_{SHOT}_history.npz", refresh=REFRESH_DATA
     )
-    edges, parallel, perpendicular, _ = prepare_west_shot_load(raw, geo, dt=DT)
+    edges, parallel, perpendicular, _ = prepare_tilted_head_shot_load(raw, geo, dt=DT)
     duration_s = float(edges[-1] - edges[0])
     flux_fn = BinnedFlux(edges, perpendicular, relative=True)
 

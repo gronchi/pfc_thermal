@@ -157,10 +157,10 @@ Machine-agnostic tools
 
 .. autoclass:: pfc_thermal.tools.signals.BinnedFlux
 
-WEST and axisymmetric solvers
------------------------------
+Tilted insert head and axisymmetric solvers
+-------------------------------------------
 
-.. autoclass:: pfc_thermal.dimes_head.west.WestSampleGeometry
+.. autoclass:: pfc_thermal.dimes_head.tilted_head.TiltedInsertHeadGeometry
 
 .. autoclass:: pfc_thermal.dimes_head.axisymmetric.SteppedButtonSolver
    :members: solve

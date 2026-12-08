@@ -78,10 +78,11 @@ sidewalls.
    holder for a synthetic 3 s flat-top pulse followed by 1 s of cooldown
    (:math:`T_0 = 400\;\mathrm{K}`).
 
-WEST head decoupled solvers
----------------------------
+Tilted rectangular + button head (decoupled solvers)
+----------------------------------------------------
 
-``pfc_thermal.dimes_head.west`` provides ``WestSampleGeometry`` (rigidly tilted
-47.75 mm head with an 11.8 × 11.8 × 5 mm square tungsten insert and a stepped
-6/8 mm circular tungsten button), paired with ``Solver3D(..., rear_bc="vacuum")``
-and the axisymmetric ``SteppedButtonSolver``. See ``examples/west_sample/run.py``.
+``pfc_thermal.dimes_head.tilted_head`` provides ``TiltedInsertHeadGeometry``
+(rigidly tilted 47.75 mm DiMES head holding an 11.8 × 11.8 × 5 mm rectangular
+insert and a stepped 6/8 mm circular button), paired with
+``Solver3D(..., rear_bc="vacuum")`` and the axisymmetric
+``SteppedButtonSolver``. See ``examples/west_sample/run.py``.
