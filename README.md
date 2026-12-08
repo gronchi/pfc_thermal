@@ -32,18 +32,24 @@ python -m pip install -e ".[cad,accelerate,render-web]"
 Heat a flat tile for 0.2 seconds with a prescribed plasma load. All faces radiate to 300 K surroundings. Use `PFCSimulation` directly (or compose `SampleSpec`, `StructuredMesh`, `BoundaryConditions`, and `SampleSimulation` / `PFCSimulation` for multi-material or actively cooled CAD setups).
 
 ```python
-from pfc_thermal import PFCSimulation
-
-tile = PFCSimulation(
-    material="tungsten", cross_section="rectangular",
-    width_mm=100.0, length_mm=50.0, thickness_mm=10.0,  # millimeters
-    bevel_type="flat", toroidal_tilt_deg=0,
-    q_parallel=20e6, alpha_B_deg=3,              # W/m², degrees
-    h_contact=0, T_vessel=300, T_graphite=300, emissivity_graphite=1,
-    nx=15, ny=15, nz=10,
+from pfc_thermal import (
+    BoundaryConditions, PFCSimulation, PlasmaHeatSource, SampleSpec, Tungsten,
 )
-result = tile.run(t_total=0.2, dt=0.02, T_initial=300)
-print(result.T_max_surface[-1])  # hottest top face after 0.2 s, kelvin
+
+spec = SampleSpec(
+    cross_section="rectangular",
+    width_mm=100.0, length_mm=50.0, thickness_mm=10.0,  # millimeters
+    bevel_type="flat",
+)
+mesh = spec.mesh(nx=15, ny=15, nz=10)
+boundary = BoundaryConditions(
+    T_vessel=300.0, T_graphite=300.0, emissivity_graphite=1.0,
+)
+plasma = PlasmaHeatSource(q_parallel=20e6, alpha_B_deg=3.0)  # W/m², degrees
+
+tile = PFCSimulation(mesh=mesh, material=Tungsten, boundary=boundary, plasma_source=plasma)
+result = tile.run(duration=0.2, dt=0.02, T_initial=300.0)
+print(result.peak_temperature)  # hottest top face after 0.2 s, kelvin
 ```
 
 For a prescribed incident surface flux, pass an array in W/m² indexed by radial and toroidal cell, or a function of time returning that array. This also accepts IR-derived flux after reconstruction and registration to the sample grid. The load already includes the surface projection.
@@ -51,8 +57,8 @@ For a prescribed incident surface flux, pass an array in W/m² indexed by radial
 ```python
 import numpy as np
 
-q_xy = np.where(tile.geometry.centroid_x < 0, 2e6, 1e6)
-result = tile.run(t_total=0.2, dt=0.02, surface_flux=q_xy)
+q_xy = np.where(mesh.centroid_x < 0, 2e6, 1e6)
+result = tile.run(duration=0.2, dt=0.02, surface_flux=q_xy)
 ```
 
 ## Button and holder models

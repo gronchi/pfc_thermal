@@ -55,18 +55,24 @@ A flat tungsten tile starts at 300 K. A 20 MW/m² field-aligned heat flux at a 3
 
 .. code-block:: python
 
-   from pfc_thermal import PFCSimulation
-
-   tile = PFCSimulation(
-       material="tungsten", cross_section="rectangular",
-       width_mm=100.0, length_mm=50.0, thickness_mm=10.0,  # millimeters
-       bevel_type="flat", toroidal_tilt_deg=0,
-       q_parallel=20e6, alpha_B_deg=3,              # W/m², degrees
-       h_contact=0, T_vessel=300, T_graphite=300, emissivity_graphite=1,
-       nx=15, ny=15, nz=10,
+   from pfc_thermal import (
+       BoundaryConditions, PFCSimulation, PlasmaHeatSource, SampleSpec, Tungsten,
    )
-   result = tile.run(t_total=0.2, dt=0.02, T_initial=300)
-   print(result.T_max_surface[-1])  # hottest top face after 0.2 s, kelvin
+
+   spec = SampleSpec(
+       cross_section="rectangular",
+       width_mm=100.0, length_mm=50.0, thickness_mm=10.0,  # millimeters
+       bevel_type="flat",
+   )
+   mesh = spec.mesh(nx=15, ny=15, nz=10)
+   boundary = BoundaryConditions(
+       T_vessel=300.0, T_graphite=300.0, emissivity_graphite=1.0,
+   )
+   plasma = PlasmaHeatSource(q_parallel=20e6, alpha_B_deg=3.0)  # W/m², degrees
+
+   tile = PFCSimulation(mesh=mesh, material=Tungsten, boundary=boundary, plasma_source=plasma)
+   result = tile.run(duration=0.2, dt=0.02, T_initial=300.0)
+   print(result.peak_temperature)  # hottest top face after 0.2 s, kelvin
 
 The side and back faces have zero contact conductance. The parameters ``T_graphite`` and ``emissivity_graphite`` describe their radiative surroundings. An emissivity of 1 models a black enclosure.
 
