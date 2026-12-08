@@ -481,11 +481,27 @@ class CADAssemblySolver:
         button_prefix="button_",
     ):
         """Build a time-dependent shadowed ``nodal_power(t)`` callback for DiMES head assemblies."""
+        import warnings
         from ..diiid.processing import normalize_downward_bfield, piecewise_linear_bin_average
 
         mean_flux = piecewise_linear_bin_average(probe_time, probe_q_parallel, edges)
         ft = np.asarray(field_time, dtype=float)
         field = np.asarray(field_r_phi_z, dtype=float)
+
+        tilted = [b for b in buttons if b.tilt_deg > 0 and b.protrusion > 0]
+        if tilted and len(field):
+            mid_b = np.median(field, axis=0)
+            if np.all(np.isfinite(mid_b)) and mid_b[2] != 0.0:
+                _, d_mid = normalize_downward_bfield(mid_b)
+                if abs(d_mid[1]) > 0.1 and all(b.ramp_sign * d_mid[1] < 0.0 for b in tilted):
+                    warnings.warn(
+                        "Incoming toroidal field-line direction opposes all tilted button ramps "
+                        f"(d_y={d_mid[1]:+.3f}, ramp_sign={tilted[0].ramp_sign:+d}). "
+                        "Tilted button tops will face away from the heat flux; verify flow_sign "
+                        "and refresh any pre-v0.2 cached EFIT history.",
+                        UserWarning,
+                        stacklevel=2,
+                    )
 
         prepped = []
         for name, centers, normals, dof_tris, area, scale in self.heated_geometry:

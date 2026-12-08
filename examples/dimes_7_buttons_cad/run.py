@@ -104,11 +104,10 @@ def main():
         snapshot = json.loads(snap_path.read_text(encoding="utf8"))
 
     hist_path = OUTDIR / "shot_187181_history.npz"
-    if REFRESH_DATA or not hist_path.exists():
-        fetch_shot_history(
-            SHOT, probes=["S-1"], r_m=DIMES_R_NOMINAL, z_m=DIMES_Z_NOMINAL,
-            cache_path=hist_path, refresh=True,
-        )
+    raw = fetch_shot_history(
+        SHOT, probes=["S-1"], r_m=DIMES_R_NOMINAL, z_m=DIMES_Z_NOMINAL,
+        cache_path=hist_path, refresh=REFRESH_DATA,
+    )
 
     q_par_fn, profile_info = reconstruct_eich_profile(snapshot, mode=PROFILE_MODE, spreading_mm=EICH_SPREADING_MM)
     radial_scale_fn = (
@@ -119,23 +118,22 @@ def main():
     # -----------------------------------------------------------------------
     # 5. Compute
     # -----------------------------------------------------------------------
-    with np.load(hist_path) as raw:
-        end = float(np.ceil(raw["probe_time"][-1] / DT) * DT)
-        steps = int(round(end / DT))
-        edges = np.linspace(0.0, end, steps + 1)
-        nodal_power = solver.make_directional_flux_callback(
-            buttons,
-            probe_time=raw["probe_time"],
-            probe_q_parallel=raw["parallel"],
-            edges=edges,
-            field_time=raw["field_time"],
-            field_r_phi_z=raw["field"],
-            radial_scale_fn=radial_scale_fn,
-        )
-        result = solver.solve(
-            duration=end, dt=DT, T_initial=T_INITIAL, snapshot_interval=0.1,
-            nodal_power=nodal_power, allow_above_melting=True,
-        )
+    end = float(np.ceil(raw["probe_time"][-1] / DT) * DT)
+    steps = int(round(end / DT))
+    edges = np.linspace(0.0, end, steps + 1)
+    nodal_power = solver.make_directional_flux_callback(
+        buttons,
+        probe_time=raw["probe_time"],
+        probe_q_parallel=raw["parallel"],
+        edges=edges,
+        field_time=raw["field_time"],
+        field_r_phi_z=raw["field"],
+        radial_scale_fn=radial_scale_fn,
+    )
+    result = solver.solve(
+        duration=end, dt=DT, T_initial=T_INITIAL, snapshot_interval=0.1,
+        nodal_power=nodal_power, allow_above_melting=True,
+    )
 
     snap_idx = int(np.argmin(np.abs(result.snapshot_time - EVALUATION_TIME_S)))
     snap_npz = OUTDIR / "temperature_4800ms_tet.npz"

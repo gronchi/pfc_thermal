@@ -125,11 +125,10 @@ def main():
         snapshot = json.loads(snap_path.read_text(encoding="utf8"))
 
     hist_path = OUTDIR / "shot_187181_history.npz"
-    if REFRESH_DATA or not hist_path.exists():
-        fetch_shot_history(
-            SHOT, probes=["S-1"], r_m=DIMES_R_NOMINAL, z_m=DIMES_Z_NOMINAL,
-            cache_path=hist_path, refresh=True,
-        )
+    raw = fetch_shot_history(
+        SHOT, probes=["S-1"], r_m=DIMES_R_NOMINAL, z_m=DIMES_Z_NOMINAL,
+        cache_path=hist_path, refresh=REFRESH_DATA,
+    )
 
     # -----------------------------------------------------------------------
     # 4. Physics & Compute (Surface Heat Flux + Transient FV Thermal)
@@ -146,14 +145,13 @@ def main():
         else (lambda x_m: q_par_fn(x_m) / (profile_info["anchor_q_parallel_MW_m2"] * 1e6))
     )
 
-    with np.load(hist_path) as raw:
-        end = float(np.ceil(raw["probe_time"][-1] * 50) / 50)
-        steps = round(end * 50)
-        edges = np.linspace(0.0, end, steps + 1)
-        load_cb = build_fv_shot_load(solver, raw, edges, radial_scale_fn=radial_scale_fn)
-        result = solver.solve(
-            t_total=end, dt=np.nextafter(end / steps, np.inf), T_initial=T_INITIAL, face_flux=load_cb
-        )
+    end = float(np.ceil(raw["probe_time"][-1] * 50) / 50)
+    steps = round(end * 50)
+    edges = np.linspace(0.0, end, steps + 1)
+    load_cb = build_fv_shot_load(solver, raw, edges, radial_scale_fn=radial_scale_fn)
+    result = solver.solve(
+        t_total=end, dt=np.nextafter(end / steps, np.inf), T_initial=T_INITIAL, face_flux=load_cb
+    )
 
     centers = np.column_stack([solver.x[solver.coords[:, 0]], solver.y[solver.coords[:, 1]]])
     nearest = np.argmin([np.linalg.norm(centers - [b.sample_x, b.sample_y], axis=1) for b in buttons], axis=0)

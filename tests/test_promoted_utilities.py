@@ -212,17 +212,33 @@ def test_cad_builders_validate_reuse_and_directional_flux(tmp_path):
     assert set(assembly2.parts) == set(assembly.parts)
 
     solver = CADAssemblySolver(mesh2, h_contact=750.0, T_vessel=300.0, T_fixed=300.0)
-    cb = solver.make_directional_flux_callback(
+    # Aligned downward field (Bphi < 0, BZ < 0 -> d_y < 0 matching ramp_sign=-1).
+    cb_aligned = solver.make_directional_flux_callback(
         buttons,
         probe_time=np.array([0.0, 1.0]),
         probe_q_parallel=np.array([20e6, 20e6]),
         edges=np.array([0.0, 0.5, 1.0]),
         field_time=np.array([0.0, 1.0]),
-        field_r_phi_z=np.array([[0.0, -2.0, 0.07], [0.0, -2.0, 0.07]]),
+        field_r_phi_z=np.array([[0.0, -2.0, -0.07], [0.0, -2.0, -0.07]]),
     )
-    load = cb(0.25)
+    load = cb_aligned(0.25)
     assert load.shape == (solver.n_dofs,)
     assert float(load.sum()) > 0.0
+    tilted_power_aligned = float(load[solver.part_dofs["button_1"]].sum())
+    assert tilted_power_aligned > 50.0
+
+    # Reversed toroidal flow (stale pre-v0.2 EFIT with BZ > 0, Bphi < 0) must warn.
+    with pytest.warns(UserWarning, match="opposes all tilted button ramps"):
+        cb_reversed = solver.make_directional_flux_callback(
+            buttons,
+            probe_time=np.array([0.0, 1.0]),
+            probe_q_parallel=np.array([20e6, 20e6]),
+            edges=np.array([0.0, 0.5, 1.0]),
+            field_time=np.array([0.0, 1.0]),
+            field_r_phi_z=np.array([[0.0, -2.0, 0.07], [0.0, -2.0, 0.07]]),
+        )
+    tilted_power_reversed = float(cb_reversed(0.25)[solver.part_dofs["button_1"]].sum())
+    assert tilted_power_aligned > 10.0 * tilted_power_reversed
 
 
 def test_plot_sample_history_and_surface_flux_overview(tmp_path):
@@ -309,6 +325,17 @@ def test_fetch_shot_history_cache_rejects_mismatched_params(tmp_path, monkeypatc
     assert len(fetch_calls) == 3
     shot_history.fetch_shot_history(207739, ["S-2"], gamma_sheath=5.0, cache_path=cache)
     assert len(fetch_calls) == 4
+
+    # Legacy cache missing schema_version (e.g. pre-v0.2 EFIT poloidal sign) is invalidated.
+    import json
+    with np.load(cache) as old:
+        data = {k: old[k].copy() for k in old.files}
+    meta = json.loads(str(data["cache_metadata"].item()))
+    meta.pop("schema_version", None)
+    data["cache_metadata"] = json.dumps(meta, sort_keys=True)
+    np.savez(cache, **data)
+    shot_history.fetch_shot_history(207739, ["S-2"], gamma_sheath=5.0, cache_path=cache)
+    assert len(fetch_calls) == 5
 
 
 def test_vacuum_rear_radiation_is_not_counted_as_graphite_loss():

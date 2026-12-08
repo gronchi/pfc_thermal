@@ -10,6 +10,9 @@ import numpy as np
 from .diagnostics.efit import DIMES_R_NOMINAL, DIMES_Z_NOMINAL, EFITFetcher
 from .diagnostics.langmuir import LangmuirFetcher
 
+# Bump whenever the stored array conventions change (v2: COCOS-invariant EFIT BR/BZ).
+CACHE_SCHEMA_VERSION = 2
+
 
 def _cache_matches(raw, *, shot: int, probes: list[str], r_m: float, z_m: float,
                    efit_tree: Optional[str], gamma_sheath: float, q_source: str) -> bool:
@@ -21,7 +24,8 @@ def _cache_matches(raw, *, shot: int, probes: list[str], r_m: float, z_m: float,
     except (ValueError, TypeError):
         return False
     if (
-        meta.get("shot") != int(shot)
+        meta.get("schema_version") != CACHE_SCHEMA_VERSION
+        or meta.get("shot") != int(shot)
         or list(meta.get("probes", ())) != probes
         or str(meta.get("q_source")) != str(q_source)
         or not np.isclose(float(meta.get("r_m", np.nan)), float(r_m), rtol=0.0, atol=1e-9)
@@ -88,6 +92,7 @@ def fetch_shot_history(
         field.append([b["BR"], b["Bt"], b["BZ"]])
 
     metadata = {
+        "schema_version": CACHE_SCHEMA_VERSION,
         "shot": int(shot),
         "probes": probe_list,
         "r_m": float(r_m),
