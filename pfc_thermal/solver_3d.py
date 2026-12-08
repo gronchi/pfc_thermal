@@ -75,7 +75,15 @@ class SimulationResult:
 
     @property
     def max_energy_residual(self) -> float:
-        return float(np.max(np.abs(self.energy_balance_error_percent)))
+        """Maximum absolute energy balance residual [J] over the simulation."""
+        total_losses = self.energy_radiated_top + self.energy_lost_graphite
+        if self.energy_radiated_vacuum is not None:
+            total_losses = total_losses + self.energy_radiated_vacuum
+        if self.energy_evaporated_top is not None:
+            total_losses = total_losses + self.energy_evaporated_top
+        if self.energy_vapor_shielded is not None:
+            total_losses = total_losses + self.energy_vapor_shielded
+        return float(np.max(np.abs(self.energy_in - total_losses - self.energy_internal_change)))
 
 
 class Solver3D:

@@ -103,6 +103,11 @@ class DiMESHeadSolver:
         if materials is not None:
             from ..materials import get_material
             mat_map = {str(k).lower(): get_material(v) for k, v in materials.items()}
+            unknown = set(mat_map) - {"sample", "holder", "head"}
+            if unknown:
+                raise ValueError(
+                    f"Unknown DiMESHeadSolver material keys {sorted(unknown)}; expected 'sample' and 'holder'/'head'"
+                )
             if sample_material is None and "sample" in mat_map:
                 sample_material = mat_map["sample"]
             if holder_material is None:

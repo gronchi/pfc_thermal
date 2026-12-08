@@ -564,11 +564,14 @@ class PFCSimulation:
     def __init__(self, *, solver: Optional[Any] = None, materials: Optional[Dict[str, Any]] = None, **kwargs):
         self._delegate: Optional[SampleSimulation] = None
         self.solver: Optional[Any] = None
-        self.last_result: Optional[Any] = None
+        self._last_result: Optional[Any] = None
 
         if solver is not None:
             if not hasattr(solver, "solve") and not hasattr(solver, "run"):
                 raise TypeError(f"solver must provide a .solve() or .run() method, got {type(solver).__name__}")
+            if materials is not None or kwargs:
+                extra = sorted(list(kwargs.keys()) + (["materials"] if materials is not None else []))
+                raise TypeError(f"PFCSimulation(solver=...) does not accept extra configuration kwargs: {extra}")
             self.solver = solver
             return
 
@@ -578,6 +581,13 @@ class PFCSimulation:
         # Auto-dispatch CADMesh -> CADAssemblySolver
         if mesh is not None and type(mesh).__name__ == "CADMesh":
             from .cad.thermal import CADAssemblySolver
+            if materials is not None:
+                for part_name, mat in materials.items():
+                    if part_name not in mesh.assembly.parts:
+                        raise KeyError(
+                            f"Unknown CAD part {part_name!r}; available: {list(mesh.assembly.parts)}"
+                        )
+                    mesh.assembly.parts[part_name].assign_material(mat)
             cad_kwargs = {k: v for k, v in kwargs.items() if k not in ("mesh", "geometry")}
             self.solver = CADAssemblySolver(mesh, **cad_kwargs)
             return
@@ -600,32 +610,41 @@ class PFCSimulation:
         # Single-material sample (composed SampleSpec/StructuredMesh or flat legacy kwargs)
         self._delegate = SampleSimulation(**kwargs)
 
+    @property
+    def last_result(self):
+        if self._delegate is not None:
+            return self._delegate.last_result
+        return self._last_result
+
     def run(self, duration: Optional[float] = None, *args, t_total: Optional[float] = None, **kwargs):
         """Run the underlying solver backend and cache the result in ``self.last_result``."""
-        if self._delegate is not None:
-            if t_total is not None and duration is not None and not np.isclose(t_total, duration):
-                raise ValueError("Pass either duration or t_total, not conflicting values")
-            sim_dur = duration if duration is not None else t_total
-            if sim_dur is not None:
-                res = self._delegate.run(sim_dur, *args, **kwargs)
-            else:
-                res = self._delegate.run(*args, **kwargs)
-            self.last_result = res
-            return res
-
         if t_total is not None and duration is not None and not np.isclose(t_total, duration):
             raise ValueError("Pass either duration or t_total, not conflicting values")
         sim_duration = duration if duration is not None else t_total
 
+        if self._delegate is not None:
+            if sim_duration is not None:
+                res = self._delegate.run(sim_duration, *args, **kwargs)
+            else:
+                res = self._delegate.run(*args, **kwargs)
+            self._last_result = res
+            return res
+
+        if args:
+            raise TypeError(
+                "When wrapping an explicit solver backend, pass parameters as keywords "
+                "(e.g. sim.run(duration=..., dt=..., q_perp=...))"
+            )
+
         if hasattr(self.solver, "solve"):
             if sim_duration is not None:
                 kwargs["duration"] = sim_duration
-            res = self.solver.solve(*args, **kwargs)
+            res = self.solver.solve(**kwargs)
         else:
             if sim_duration is not None:
                 kwargs["duration"] = sim_duration
-            res = self.solver.run(*args, **kwargs)
-        self.last_result = res
+            res = self.solver.run(**kwargs)
+        self._last_result = res
         return res
 
     def __getattr__(self, name: str):

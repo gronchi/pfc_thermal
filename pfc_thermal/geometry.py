@@ -44,4 +44,7 @@ class SampleGeometry(StructuredMesh):
             bevel_type=self.bevel_type,
         )
         StructuredMesh.__init__(self, spec=spec, nx=self.nx, ny=self.ny, nz=self.nz)
-        self.mesh = self
+
+    @property
+    def mesh(self) -> StructuredMesh:
+        return self

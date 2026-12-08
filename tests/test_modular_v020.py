@@ -165,3 +165,69 @@ def test_cad_convective_cooling_energy_balance_and_steady_state(tmp_path):
     T_top_expected = T_cool + q_in / h_cool + q_in * 0.005 / 100.0
     assert res.peak_temperature == pytest.approx(T_top_expected, rel=1e-3)
     assert res.max_energy_residual < 1e-6
+
+
+def test_audit_fixes_materials_validation_and_convective_shared_fixed_edge(tmp_path):
+    # 1. PFCSimulation(solver=...) rejects extra kwargs instead of silently ignoring them
+    from pfc_thermal.dimes_head import SteppedButtonSolver, WestSampleGeometry
+    btn_solver = SteppedButtonSolver(WestSampleGeometry(), dr_mm=1.0, dz_mm=1.0)
+    with pytest.raises(TypeError, match="does not accept extra"):
+        PFCSimulation(solver=btn_solver, material="tungsten")
+
+    # 2. PFCSimulation(solver=...) rejects ambiguous positional args on .run()
+    sim_btn = PFCSimulation(solver=btn_solver)
+    with pytest.raises(TypeError, match="keywords"):
+        sim_btn.run(0.02, 0.01)
+
+    # 3. Unknown DiMESHeadSolver material key raises ValueError instead of silent fallback
+    with pytest.raises(ValueError, match="Unknown DiMESHeadSolver material keys"):
+        PFCSimulation(
+            geometry=DiMESHeadGeometry(tilt_deg=0.0),
+            materials={"button": "tungsten", "head": "graphite"},
+            spacing_mm=3.0,
+            dz_mm=2.0,
+        )
+
+    # 4. ConvectiveCooling on CADMesh with materials= override + shared convective/fixed edge
+    pytest.importorskip("gmsh")
+    pytest.importorskip("meshio")
+    from pfc_thermal.cad import CADAssembly, MeshOptions, mesh_assembly
+    from pfc_thermal.cad.builders import _write_gmsh_step_with_names
+    from pfc_thermal.cad.model import gmsh_session
+
+    step_path = tmp_path / "edge_slab.step"
+    with gmsh_session() as gmsh:
+        gmsh.model.add("edge_slab")
+        box = gmsh.model.occ.addBox(0.0, 0.0, 0.0, 10.0, 10.0, 5.0)
+        _write_gmsh_step_with_names(gmsh, [("tile", box)], step_path, assembly_name="edge_slab")
+
+    assy = CADAssembly.from_step(step_path, manifest=False)
+    part = assy.parts["tile"]
+    part.assign_material("graphite")
+    for s in part.surfaces:
+        if np.isclose(s.center_mm[2], 5.0, atol=1e-3):
+            s.kind = "heated"
+        elif np.isclose(s.center_mm[2], 0.0, atol=1e-3):
+            s.kind = "convective"
+        elif np.isclose(s.center_mm[0], 0.0, atol=1e-3):
+            s.kind = "fixed_temperature"  # shares an edge with the convective bottom face!
+        else:
+            s.kind = "vacuum"
+    assy.auto_name_surfaces()
+    assy.save_manifest()
+    mesh = mesh_assembly(assy, MeshOptions(sample_size_mm=3.0, head_size_mm=3.0, threads=1))
+
+    # Callable h(T_wall, t) that asserts it is only evaluated on convective nodes (never high-T top nodes)
+    def checked_htc(T_wall, t):
+        assert len(T_wall) < len(mesh.points_mm)
+        return np.full_like(T_wall, 1.5e4)
+
+    sim = PFCSimulation(
+        mesh=mesh,
+        materials={"tile": "tungsten"},
+        convective_cooling=ConvectiveCooling(h_coolant=checked_htc, T_coolant=320.0),
+        T_fixed=350.0,
+    )
+    assert sim.solver.materials[0].name == Tungsten.name
+    res = sim.run(duration=0.1, dt=0.05, q_perp=2e6, T_initial=350.0)
+    assert res.max_energy_residual < 1e-6

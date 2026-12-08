@@ -564,9 +564,10 @@ class CADAssemblySolver:
         h = ext_area_eps*(entry_T+vessel)*(entry_T**2+vessel**2)
         h_jac = ext_area_eps*4.0*entry_T**3
         if self.convective_cooling is not None and np.any(self.convective_area > 0):
-            q_c, dq_c = self.convective_cooling.flux_and_derivative(entry_T, t)
-            q_conv = np.bincount(self.entry_dof, self.convective_area * q_c, self.n_dofs)
-            q_conv_jac = np.bincount(self.entry_dof, self.convective_area * dq_c, self.n_dofs)
+            conv_mask = self.convective_area > 0
+            q_c, dq_c = self.convective_cooling.flux_and_derivative(entry_T[conv_mask], t)
+            q_conv = np.bincount(self.entry_dof[conv_mask], self.convective_area[conv_mask] * q_c, self.n_dofs)
+            q_conv_jac = np.bincount(self.entry_dof[conv_mask], self.convective_area[conv_mask] * dq_c, self.n_dofs)
         else:
             q_conv = np.zeros(self.n_dofs)
             q_conv_jac = np.zeros(self.n_dofs)
@@ -692,7 +693,7 @@ class CADAssemblySolver:
             incoming.append(incoming[-1]+step*float(load.sum()))
             radiated.append(radiated[-1]+step*float(np.sum(h*(T-vessel))))
             # Heat removed by fixed-temperature faces and active convective cooling.
-            removed.append(removed[-1]+step*float(np.sum(q_conv[~self.fixed]))-step*float(residual[self.fixed].sum()))
+            removed.append(removed[-1]+step*float(np.sum(q_conv))-step*float(residual[self.fixed].sum()))
             internal.append(float(np.sum(mass*self._enthalpy(T, reference))))
             for name, dofs in self.heated_dofs.items():
                 surface[name].append(float(T[dofs].max()))
