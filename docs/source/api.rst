@@ -79,12 +79,12 @@ WEST and CAD assemblies
 
 .. code-block:: python
 
-   from pfc_thermal.dimes_head import WestSampleGeometry, build_west_cad
+   from pfc_thermal.dimes_head import TiltedInsertHeadGeometry, build_tilted_head_cad
    from pfc_thermal.cad import MeshOptions, mesh_assembly
    from pfc_thermal.cad.thermal import CADAssemblySolver
 
-   layout = WestSampleGeometry(head_tilt_deg=-5)
-   assembly = build_west_cad("west_head.step", geometry=layout)
+   layout = TiltedInsertHeadGeometry(head_tilt_deg=-5)
+   assembly = build_tilted_head_cad("tilted_head.step", geometry=layout)
    mesh = mesh_assembly(assembly, MeshOptions(sample_size_mm=0.7, head_size_mm=2.5))
    cad = CADAssemblySolver(mesh, h_contact=750, T_vessel=300, T_fixed=300)
    result = cad.solve(q_perp=4e6, duration=0.02, dt=0.01)

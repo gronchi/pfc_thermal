@@ -555,10 +555,10 @@ class PFCSimulation:
     - **Multi-material coupled head:** ``PFCSimulation(geometry=DiMESHeadGeometry(...), materials={"sample": Tungsten, "head": Graphite}, ...)``.
     - **Tetrahedral CAD assembly (including actively cooled tiles):**
       ``PFCSimulation(mesh=cad_mesh, h_contact=750.0, convective_cooling=...)``.
-    - **Single-material sample (composed or legacy flat kwargs):**
+    - **Single-material sample:**
       ``PFCSimulation(material="tungsten", width_mm=100.0, ...)`` or
       ``PFCSimulation(geometry=SampleSpec(...), mesh=mesh, material=Tungsten, boundary=bc)``
-      transparently delegates to :class:`SampleSimulation`.
+      delegates to :class:`SampleSimulation`.
     """
 
     def __init__(self, *, solver: Optional[Any] = None, materials: Optional[Dict[str, Any]] = None, **kwargs):
