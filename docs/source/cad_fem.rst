@@ -2,23 +2,28 @@ CAD geometry and tetrahedral finite elements
 ============================================
 
 For exact 3D B-rep geometry (inclined ramps, flattops, retaining lips, tilted
-holders, and open rear cavities), ``pfc_thermal.cad`` provides a CadQuery +
-Gmsh + P1 Galerkin tetrahedral finite-element backend.
+holders, open rear cavities, and actively cooled tiles), ``pfc_thermal.cad``
+provides a CadQuery/Gmsh OpenCASCADE + P1 Galerkin tetrahedral finite-element
+backend. When CadQuery/OCP is unavailable (for example on Python 3.15), the
+builders automatically fall back to Gmsh's built-in OpenCASCADE kernel
+(``gmsh.model.occ``).
 
-Install the optional dependencies (Python 3.11+):
+Install the optional dependencies:
 
 .. code-block:: console
 
-   python -m pip install -e ".[cad,render-web]"
+   python -m pip install -e ".[cad,accelerate,render-web]"
 
 CAD generation, imprinting, and face laws
 -----------------------------------------
 
 Parametric B-rep builders (``build_dimes_head_cad`` and ``build_west_cad``)
 export millimeter STEP assemblies, imprint shared part interfaces via Gmsh,
-classify every face as ``heated``, ``side_contact``, ``bonded``, ``vacuum``, or
-``fixed_temperature``, mirror interface laws automatically with
-``CADAssembly.mirror_interface_laws``, and write a companion JSON manifest.
+classify every face as ``heated``, ``side_contact``, ``bonded``, ``vacuum``,
+``fixed_temperature``, or ``convective`` (active coolant bore via
+``ConvectiveCooling(h_coolant, T_coolant)``), mirror interface laws
+automatically with ``CADAssembly.mirror_interface_laws``, and write a companion
+JSON manifest.
 
 Adaptive tetrahedral meshing
 ----------------------------
@@ -43,9 +48,11 @@ P1 Galerkin FEM and interface coupling
 ``CADAssemblySolver`` assembles the exact constant-gradient P1 conduction
 stiffness matrix per part, lumps heat capacity and boundary areas to nodes
 (rescaled to exact CAD B-rep measures when ``exact_measures=True``), merges
-shared DOFs on ``bonded`` faces, and couples coincident interface pairs on
+shared DOFs on ``bonded`` faces, couples coincident interface pairs on
 ``side_contact`` and ``vacuum`` faces via contact conductance plus parallel-plate
-radiation.
+radiation, and applies active convective cooling
+:math:`q_{\mathrm{cool}} = h_{\mathrm{cool}}(T_{\mathrm{wall}}, t)\,(T_{\mathrm{wall}} - T_{\mathrm{cool}}(t))`
+on ``convective`` faces via ``ConvectiveCooling``.
 
 .. figure:: ../figures/seven_button_temperature_mesh.png
    :width: 92%

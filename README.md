@@ -17,7 +17,7 @@ Optional extras can be combined as needed:
 | Extra | Packages | Purpose |
 | --- | --- | --- |
 | `accelerate` | `pyamg` | Algebraic multigrid (AMG) preconditioner to speed up large 3D structured and CAD FEM solves |
-| `cad` | `cadquery` (Python 3.11+), `gmsh`, `meshio` | Parametric STEP B-rep geometry and adaptive tetrahedral FEM (`pfc_thermal.cad`) |
+| `cad` | `gmsh`, `meshio`, `cadquery` (Python 3.11–3.14; automatic `gmsh.model.occ` fallback on 3.9–3.10 and 3.15+) | Parametric STEP B-rep geometry and adaptive tetrahedral FEM (`pfc_thermal.cad`) |
 | `render-web` | `trame-pyvista`, `pyvista[jupyter]` | Interactive 3D HTML export from PyVista scenes |
 | `diiid` | `mdsplus` (or install `mdsthin` separately) | Live DIII-D Langmuir probe and EFIT data access |
 
@@ -29,7 +29,7 @@ python -m pip install -e ".[cad,accelerate,render-web]"
 
 ## Bare tungsten tile
 
-Heat a flat tile for 0.2 seconds with a prescribed plasma load. All faces radiate to 300 K surroundings.
+Heat a flat tile for 0.2 seconds with a prescribed plasma load. All faces radiate to 300 K surroundings. Use `PFCSimulation` directly (or compose `SampleSpec`, `StructuredMesh`, `BoundaryConditions`, and `SampleSimulation` / `PFCSimulation` for multi-material or actively cooled CAD setups).
 
 ```python
 from pfc_thermal import PFCSimulation

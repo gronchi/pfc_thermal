@@ -18,8 +18,8 @@ may replace those files. The sample calculations use illustrative inputs; the sh
 | [`dimes_1_button/run.py`](dimes_1_button/run.py) | Single stepped 15° tungsten button in a 50 mm graphite head: 2D dimensioned button section and coupled 3D thermal solve (Matplotlib & PyVista). |
 | [`dimes_7_buttons/run.py`](dimes_7_buttons/run.py) | Shot 187181 seven-button DiMES head: surface heat flux (Eich profile + optical shadowing) and finite-volume transient thermal history. |
 | [`dimes_7_buttons_cad/run.py`](dimes_7_buttons_cad/run.py) | Shot 187181 seven-button DiMES head: adaptive Gmsh tetrahedral CAD/FEM thermal simulation with 3D PyVista temperature and mesh sections. |
-| [`west_sample/run.py`](west_sample/run.py) | WEST head layout (11.8 × 11.8 × 5 mm square + stepped 6/8 mm tungsten button, 5° tilt) with live DIII-D reference load and decoupled thermal solvers. |
-| [`west_sample_cad/run.py`](west_sample_cad/run.py) | Coupled 4-part tetrahedral CAD/FEM simulation for the WEST head with radial and tangential PyVista section cuts. |
+| [`west_sample/run.py`](west_sample/run.py) | WEST head layout (11.8 × 11.8 × 5 mm square + stepped 6/8 mm tungsten button, −5° tilt): 2D geometry inspection plot, full DIII-D shot 207739 discharge with melting-point marker and heat-flux subplot, and decoupled 3D/axisymmetric thermal solvers. |
+| [`west_sample_cad/run.py`](west_sample_cad/run.py) | Coupled 4-part tetrahedral CAD/FEM simulation for the WEST head on the full shot 207739 discharge with 2D geometry inspection, melting-point and heat-flux history plot, and radial/tangential PyVista section cuts. |
 
 The one-button, seven-button and WEST scripts use configuration constants at
 the top of each `run.py`. Set the geometry, mesh sizes and rendering options
@@ -44,11 +44,12 @@ Times beyond the end of the CSV receive zero load, so extending `t_total`
 past the last row models post-pulse cooling. Resolve each actual discharge
 transition with the time step and check convergence.
 
-Configure live DIII-D access before running shot examples: copy
-`pfc_thermal/diiid/local_settings.example.py` to
-`pfc_thermal/diiid/local_settings.py` and set `MDS_SERVER` to an accessible
-MDSplus host. That local file is ignored by git. Retrieved shot data and other
-generated files go under `examples/<example>/output/` and are not bundled as inputs.
+Configure live DIII-D access before running shot examples in any of three ways:
+set the `MDS_SERVER` environment variable, create `~/.config/pfc_thermal/local_settings.py`
+(outside git, recommended across machines), or copy
+`pfc_thermal/diiid/local_settings.example.py` to the git-ignored
+`pfc_thermal/diiid/local_settings.py`. Retrieved shot data and other generated
+files go under `examples/<example>/output/` and are not bundled as inputs.
 
 ## OpenFOAM comparisons
 

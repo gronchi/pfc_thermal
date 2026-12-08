@@ -46,8 +46,10 @@ Workflow overview
      radiation temperatures (``T_vessel``, ``T_graphite``), and rear boundary
      conditions (``rear_bc="graphite"`` or ``"vacuum"``).
    - For CAD assemblies, every face is classified as ``heated``,
-     ``side_contact``, ``bonded``, ``vacuum``, or ``fixed_temperature`` and
-     saved in a companion JSON manifest alongside the STEP file.
+     ``side_contact``, ``bonded``, ``vacuum``, ``fixed_temperature``, or
+     ``convective`` (paired with ``ConvectiveCooling(h_coolant, T_coolant)``
+     for actively cooled coolant tubes) and saved in a companion JSON manifest
+     alongside the STEP file.
 
 3. **Build or load the plasma heat flux**
 
@@ -63,12 +65,12 @@ Workflow overview
 
 4. **Solve and verify**
 
-   - Run the transient implicit time integration (``sim.run(...)`` or
-     ``solver.solve(...)``). Install ``.[accelerate]`` (``pyamg``) to speed up
-     large 3D structured and tetrahedral FEM solves.
+   - Run the transient implicit time integration (``sim.run(duration=..., dt=...)``
+     or ``solver.solve(duration=..., dt=...)``). Install ``.[accelerate]``
+     (``pyamg``) to speed up large 3D structured and tetrahedral FEM solves.
    - Verify conservation and mesh quality: check
-     ``result.energy_error_percent``, ``sim.summary()``, and (for CAD runs)
-     ``mesh.validate_measures()``.
+     ``result.max_energy_residual``, ``result.peak_temperature``,
+     ``sim.summary()``, and (for CAD runs) ``mesh.validate_measures()``.
    - Reuse cached tetrahedral meshes across parameter sweeps with
      ``load_or_mesh_assembly(..., reuse=True)``.
 
