@@ -1,60 +1,101 @@
-"""Generate vector figures and build the PFC Thermal PDF manual with pdfLaTeX and Biber."""
+"""Build the standalone manual (docs/manual.pdf) with pdfLaTeX and BibTeX.
 
-from pathlib import Path
+The auxiliary files go to a temporary directory, removed afterward; pass
+``--keep DIR`` to keep them (e.g. to inspect the full LaTeX log).
+"""
+
+import argparse
 import os
+from pathlib import Path
+import re
 import shutil
 import subprocess
-DOC = Path(__file__).resolve().parent
+import tempfile
+
+DOCS = Path(__file__).resolve().parent
 
 
-def build():
-    for name in ("pdflatex", "biber"):
-        if shutil.which(name) is None:
-            raise SystemExit(f"Required executable not found: {name}")
-    directory = DOC / "_build"
-    directory.mkdir(exist_ok=True)
-    for name in ("manual.aux", "manual.bbl", "manual.bcf", "manual.blg",
-                 "manual.log", "manual.out", "manual.run.xml", "manual.toc"):
-        (directory / name).unlink(missing_ok=True)
-    print("Generating geometry schematics", flush=True)
-    subprocess.run([os.sys.executable, str(DOC / "make_figures.py")],
-                   cwd=DOC, check=True)
-    shutil.copy2(DOC / "references.bib", directory / "references.bib")
+def package_version() -> str:
+    """Return the package version from ``pfc_thermal.__version__`` or installed metadata."""
+    try:
+        import sys
+        sys.path.insert(0, str(DOCS.parent))
+        from pfc_thermal import __version__
+        return str(__version__)
+    except Exception:
+        try:
+            from importlib.metadata import version
+            return version("pfc-thermal")
+        except Exception:
+            return "(development)"
 
+
+def _compile(output: Path):
+    for exe in ("pdflatex", "bibtex"):
+        if shutil.which(exe) is None:
+            raise SystemExit(f"Required executable not found: {exe}")
+
+    shutil.copy2(DOCS / "references.bib", output / "references.bib")
     environment = os.environ.copy()
-    environment["TEXINPUTS"] = os.pathsep.join((
-        str(directory), str(DOC), str(DOC / "figures"), environment.get("TEXINPUTS", ""),
-    ))
-    version = subprocess.run(["pdflatex", "--version"], capture_output=True,
-                             text=True, errors="replace", check=True).stdout
-    latex = ["pdflatex"]
-    if "MiKTeX" in version:
-        latex.append("--disable-installer")
-    latex += ["-interaction=nonstopmode", "-halt-on-error", "-file-line-error",
-              f"-output-directory={directory}", "manual.tex"]
-    commands = [(latex, DOC), (["biber", "manual"], directory),
-                (latex, DOC), (latex, DOC), (latex, DOC)]
-    for command, cwd in commands:
-        print(f"Running: {' '.join(command)} in {cwd}", flush=True)
-        result = subprocess.run(command, cwd=cwd, stdout=subprocess.PIPE,
-                                stderr=subprocess.STDOUT, text=True,
-                                errors="replace", env=environment)
+    environment["MIKTEX_CORE_USERLOGDIRECTORY"] = str(output)
+    environment["TEXINPUTS"] = os.pathsep.join((str(output), str(DOCS), environment.get("TEXINPUTS", "")))
+    environment["BIBINPUTS"] = os.pathsep.join((str(output), str(DOCS), environment.get("BIBINPUTS", "")))
+
+    pdflatex = shutil.which("pdflatex")
+    ver_check = subprocess.run(
+        [pdflatex, "--version"], stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT, text=True, errors="replace", env=environment,
+    )
+    latex_cmd = [pdflatex]
+    if "MiKTeX-pdfTeX" in ver_check.stdout:
+        latex_cmd.extend(["--miktex-disable-maintenance", "--miktex-disable-diagnose"])
+
+    ver_str = package_version()
+    safe_ver = re.sub(r"[^0-9A-Za-z.+-]", "", ver_str)
+    latex_cmd.extend([
+        "-interaction=nonstopmode", "-halt-on-error", "-file-line-error",
+        f"-output-directory={output}", "-jobname=manual",
+        rf"\def\pfcversion{{{safe_ver}}}\input{{manual.tex}}",
+    ])
+
+    steps = [
+        (latex_cmd, DOCS),
+        ([shutil.which("bibtex"), "manual"], output),
+        (latex_cmd, DOCS),
+        (latex_cmd, DOCS),
+    ]
+    for command, cwd in steps:
+        result = subprocess.run(
+            command, cwd=cwd, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, text=True, errors="replace", env=environment,
+        )
         if result.returncode:
             print(result.stdout)
-            raise SystemExit(f"Command failed with code {result.returncode}")
+            raise SystemExit(result.returncode)
 
-    log = (directory / "manual.log").read_text(errors="replace")
-    unresolved = ("There were undefined references",
-                  "There were undefined citations", "Please (re)run Biber",
-                  "Rerun to get cross-references right")
-    if any(message in log for message in unresolved):
-        raise SystemExit("Unresolved references; destination PDF was not replaced.")
+    log = (output / "manual.log").read_text(errors="replace")
+    unresolved = ("There were undefined references", "There were undefined citations", "Rerun to get")
+    if any(msg in log for msg in unresolved):
+        raise SystemExit("Unresolved LaTeX references or citations; destination PDF was not replaced.")
     for line in log.splitlines():
         if "Warning:" in line or "Overfull" in line:
             print(line)
-    shutil.copyfile(directory / "manual.pdf", DOC / "manual.pdf")
-    print(f"Successfully built: {DOC / 'manual.pdf'}")
+
+    shutil.copyfile(output / "manual.pdf", DOCS / "manual.pdf")
+    print(f"Built {DOCS / 'manual.pdf'} (version {ver_str})")
+
+
+def build(keep=None):
+    if keep is not None:
+        keep = Path(keep)
+        keep.mkdir(parents=True, exist_ok=True)
+        _compile(keep.resolve())
+        return
+    with tempfile.TemporaryDirectory(prefix="pfc-thermal-manual-") as tmp:
+        _compile(Path(tmp))
 
 
 if __name__ == "__main__":
-    build()
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--keep", metavar="DIR", help="keep the LaTeX auxiliary files in DIR")
+    build(parser.parse_args().keep)
