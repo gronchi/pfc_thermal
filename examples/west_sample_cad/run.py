@@ -150,6 +150,8 @@ def main():
         quantity="temperature",
         melting_point_K=Tungsten.melting_point,
         melting_label=f"W melt ({Tungsten.melting_point:.0f} K)",
+        heat_flux_time=0.5 * (edges[:-1] + edges[1:]),
+        heat_flux_mw_m2=perpendicular / 1e6,
         title=f"WEST coupled CAD/FEM  |  DIII-D {SHOT} full discharge",
         save_path=OUTDIR / "temperature_history.png",
     )

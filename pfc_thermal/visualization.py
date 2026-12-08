@@ -354,6 +354,9 @@ def plot_multi_part_history(
     reference_time_s: Optional[float] = None,
     melting_point_K: Optional[float] = None,
     melting_label: Optional[str] = None,
+    heat_flux_time: Optional[np.ndarray] = None,
+    heat_flux_mw_m2: Optional[np.ndarray] = None,
+    heat_flux_label: str = "Incident $q_\\perp$ [MW/m²]",
     xlabel: str = "Discharge time [s]",
     ylabel: str = "Maximum temperature [K]",
     title: str = "Multi-sample temperature history",
@@ -374,12 +377,20 @@ def plot_multi_part_history(
     melting_point_K : float, optional
         If provided, draws a horizontal dashed melting-point line and marks the
         first crossing time on any curve exceeding this threshold.
+    heat_flux_time, heat_flux_mw_m2 : array-like, optional
+        If ``heat_flux_mw_m2`` is provided, adds a shared-x lower subplot showing
+        the heat-flux evolution [MW/m²]. ``heat_flux_time`` defaults to ``time``.
     """
     from matplotlib.figure import Figure
 
     t_arr = np.asarray(time, dtype=float)
-    fig = Figure(figsize=(10, 5.5), layout="constrained")
-    ax = fig.subplots()
+    if heat_flux_mw_m2 is not None:
+        fig = Figure(figsize=(10, 7.0), layout="constrained")
+        ax, ax_q = fig.subplots(2, 1, sharex=True, gridspec_kw={"height_ratios": [2.4, 1.1]})
+    else:
+        fig = Figure(figsize=(10, 5.5), layout="constrained")
+        ax = fig.subplots()
+        ax_q = None
     for entry in curves:
         label, values = entry[0], entry[1]
         y_arr = np.asarray(values, dtype=float)
@@ -413,9 +424,23 @@ def plot_multi_part_history(
         )
     if reference_time_s is not None:
         ax.axvline(reference_time_s, color=".55", lw=0.9)
-    ax.set(xlabel=xlabel, ylabel=ylabel, title=title)
+    ax.set(ylabel=ylabel, title=title)
     ax.grid(alpha=0.2)
     ax.legend(ncol=legend_cols)
+
+    if ax_q is not None:
+        tq = t_arr if heat_flux_time is None else np.asarray(heat_flux_time, dtype=float)
+        q_arr = np.asarray(heat_flux_mw_m2, dtype=float)
+        ax_q.fill_between(tq, 0.0, q_arr, color="#d97706", alpha=0.22)
+        ax_q.plot(tq, q_arr, color="#b45309", lw=1.4)
+        if reference_time_s is not None:
+            ax_q.axvline(reference_time_s, color=".55", lw=0.9)
+        ax_q.set(xlabel=xlabel, ylabel=heat_flux_label)
+        ax_q.set_ylim(bottom=0.0)
+        ax_q.grid(alpha=0.2)
+    else:
+        ax.set(xlabel=xlabel)
+
     if save_path is not None:
         fig.savefig(save_path, dpi=dpi)
     return fig
@@ -432,6 +457,9 @@ def plot_sample_history(
     reference_time_s=None,
     melting_point_K=None,
     melting_label=None,
+    heat_flux_time=None,
+    heat_flux_mw_m2=None,
+    heat_flux_label="Incident $q_\\perp$ [MW/m²]",
     save_path=None,
     styles=None,
 ):
@@ -471,6 +499,9 @@ def plot_sample_history(
         reference_time_s=reference_time_s,
         melting_point_K=melting_point_K,
         melting_label=melting_label,
+        heat_flux_time=heat_flux_time,
+        heat_flux_mw_m2=heat_flux_mw_m2,
+        heat_flux_label=heat_flux_label,
         save_path=save_path,
     )
 
