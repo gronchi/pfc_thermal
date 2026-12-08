@@ -44,6 +44,7 @@ class HeadResult:
     solver: object
     snapshot_times: Optional[np.ndarray] = None
     sample_peak_history: Optional[np.ndarray] = None
+    holder_peak_history: Optional[np.ndarray] = None
 
     def __post_init__(self):
         if self.snapshot_times is None:
@@ -56,13 +57,19 @@ class HeadResult:
         return self.temperatures[:, self.solver.is_sample].max(axis=1)
 
     @property
+    def holder_peak(self):
+        if self.holder_peak_history is not None:
+            return self.holder_peak_history
+        return self.temperatures[:, ~self.solver.is_sample].max(axis=1)
+
+    @property
     def sample_peak_temperature(self) -> float:
         return float(np.max(self.sample_peak))
 
     @property
     def peak_temperature(self) -> float:
         """Maximum temperature [K] across all solved regions (sample and holder)."""
-        return float(max(np.max(self.sample_peak), np.max(self.temperatures)))
+        return float(max(np.max(self.sample_peak), np.max(self.holder_peak)))
 
     @property
     def max_energy_residual(self) -> float:
@@ -72,7 +79,7 @@ class HeadResult:
     def part_max(self) -> dict:
         return {
             "sample": np.asarray(self.sample_peak, dtype=float),
-            "holder": np.asarray(self.temperatures[:, ~self.solver.is_sample].max(axis=1), dtype=float),
+            "holder": np.asarray(self.holder_peak, dtype=float),
         }
 
     def save_snapshot(self, path, snapshot=-1):
@@ -295,7 +302,7 @@ class DiMESHeadSolver:
         initial_enthalpy = self._property("enthalpy_change", T)
         current_enthalpy = initial_enthalpy
         history = [T.copy()]
-        snapshot_times, peak_history = [0.], [T_initial]
+        snapshot_times, peak_history, holder_peak_history = [0.], [T_initial], [T_initial]
         next_snapshot = snapshot_interval
         ein, eloss, eint = [0.], [0.], [0.]
         size = len(T)
@@ -360,6 +367,7 @@ class DiMESHeadSolver:
             else:
                 raise RuntimeError("Head solver failed to converge; reduce dt")
             peak_history.append(float(T[self.is_sample].max()))
+            holder_peak_history.append(float(T[~self.is_sample].max()))
             if snapshot_interval is None or t >= next_snapshot-1e-12 or t == times[-1]:
                 history.append(T.copy())
                 snapshot_times.append(float(t))
@@ -370,7 +378,8 @@ class DiMESHeadSolver:
             eint.append(float(np.sum(mass*(current_enthalpy-initial_enthalpy))))
         ein, eloss, eint = map(np.asarray, (ein, eloss, eint))
         return HeadResult(times, np.asarray(history), ein, eloss, eint, ein-eloss-eint, self,
-                           np.asarray(snapshot_times), np.asarray(peak_history))
+                           np.asarray(snapshot_times), np.asarray(peak_history),
+                           np.asarray(holder_peak_history))
 
 
 # Compatibility with earlier scripts and saved Python objects.

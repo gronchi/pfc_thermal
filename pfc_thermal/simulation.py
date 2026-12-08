@@ -291,9 +291,42 @@ class SampleSimulation:
         if boundary is not None:
             if not isinstance(boundary, BoundaryConditions):
                 raise TypeError(f"boundary must be a BoundaryConditions instance, got {type(boundary).__name__}")
-            if h_contact is not None or h_contact_side != 0.0 or h_contact_bottom != 0.0 or gap_closure or gap_model is not None:
+            ignored = []
+            if callable(T_vessel) or T_vessel != 300.0:
+                ignored.append("T_vessel")
+            if callable(T_graphite) or T_graphite != 300.0:
+                ignored.append("T_graphite")
+            if emissivity_graphite != 0.85:
+                ignored.append("emissivity_graphite")
+            if h_contact is not None:
+                ignored.append("h_contact")
+            if h_contact_side != 0.0:
+                ignored.append("h_contact_side")
+            if h_contact_bottom != 0.0:
+                ignored.append("h_contact_bottom")
+            if gap_closure:
+                ignored.append("gap_closure")
+            if gap_model is not None:
+                ignored.append("gap_model")
+            if evaporation is not True:
+                ignored.append("evaporation")
+            if evaporation_coeff != 1.0:
+                ignored.append("evaporation_coeff")
+            if vapor_shielding != "none":
+                ignored.append("vapor_shielding")
+            if vapor_shielding_kwargs is not None:
+                ignored.append("vapor_shielding_kwargs")
+            if divertlet:
+                ignored.append("divertlet")
+            if divertlet_cavity is not None:
+                ignored.append("divertlet_cavity")
+            if divertlet_kwargs is not None:
+                ignored.append("divertlet_kwargs")
+            if cps_hydraulics is not None:
+                ignored.append("cps_hydraulics")
+            if ignored:
                 warnings.warn(
-                    "Flat boundary kwargs (h_contact, gap_closure, gap_model) are ignored when boundary= is provided",
+                    f"Flat boundary kwargs ({', '.join(ignored)}) are ignored when boundary= is provided",
                     UserWarning,
                     stacklevel=2,
                 )

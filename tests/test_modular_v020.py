@@ -279,7 +279,39 @@ def test_pfc_simulation_setattr_forwarding_and_v010_pickle_compat():
         SampleSimulation(mesh=mesh1, nx=10, q_parallel=1e6)
     with pytest.warns(UserWarning, match="Flat boundary kwargs"):
         SampleSimulation(mesh=mesh1, boundary=BoundaryConditions(), h_contact=100.0, q_parallel=1e6)
+    with pytest.warns(UserWarning, match="T_vessel, T_graphite, emissivity_graphite, vapor_shielding"):
+        SampleSimulation(
+            mesh=mesh1,
+            boundary=BoundaryConditions(),
+            T_vessel=400.0,
+            T_graphite=450.0,
+            emissivity_graphite=0.7,
+            vapor_shielding="sigmoid",
+            q_parallel=1e6,
+        )
 
-    # 4. Private alias _build_west_step_gmsh remains importable from west shim
+    # 4. HeadResult tracks per-step holder_peak_history even with coarse snapshot_interval
+    head_sim = PFCSimulation(
+        geometry=DiMESHeadGeometry(tilt_deg=0.0),
+        materials={"sample": "tungsten", "head": "graphite"},
+        spacing_mm=3.0,
+        dz_mm=2.0,
+    )
+    # Pulse on during first step, off afterwards; coarse snapshot_interval only saves t=0 and t=0.06
+    head_res = head_sim.run(
+        duration=0.06,
+        dt=0.02,
+        q_parallel=lambda t: 80e6 if t < 0.02 else 0.0,
+        alpha_deg=2.0,
+        snapshot_interval=0.06,
+    )
+    assert len(head_res.holder_peak_history) == len(head_res.time) == 4
+    assert len(head_res.temperatures) == 2
+    assert head_res.holder_peak_history.max() > head_res.temperatures[:, ~head_res.solver.is_sample].max()
+    assert head_res.peak_temperature == pytest.approx(
+        max(head_res.sample_peak.max(), head_res.holder_peak.max())
+    )
+
+    # 5. Private alias _build_west_step_gmsh remains importable from west shim
     from pfc_thermal.dimes_head.west import _build_west_step_gmsh
     assert callable(_build_west_step_gmsh)
