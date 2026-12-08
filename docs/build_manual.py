@@ -31,7 +31,7 @@ def package_version() -> str:
 
 
 def _compile(output: Path):
-    for exe in ("pdflatex", "bibtex"):
+    for exe in ("pdflatex", "biber"):
         if shutil.which(exe) is None:
             raise SystemExit(f"Required executable not found: {exe}")
 
@@ -39,7 +39,6 @@ def _compile(output: Path):
     environment = os.environ.copy()
     environment["MIKTEX_CORE_USERLOGDIRECTORY"] = str(output)
     environment["TEXINPUTS"] = os.pathsep.join((str(output), str(DOCS), environment.get("TEXINPUTS", "")))
-    environment["BIBINPUTS"] = os.pathsep.join((str(output), str(DOCS), environment.get("BIBINPUTS", "")))
 
     pdflatex = shutil.which("pdflatex")
     ver_check = subprocess.run(
@@ -60,7 +59,7 @@ def _compile(output: Path):
 
     steps = [
         (latex_cmd, DOCS),
-        ([shutil.which("bibtex"), "manual"], output),
+        ([shutil.which("biber"), "manual"], output),
         (latex_cmd, DOCS),
         (latex_cmd, DOCS),
     ]
