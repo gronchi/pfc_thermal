@@ -12,7 +12,12 @@ from pfc_thermal.cad import MeshOptions, load_or_mesh_assembly
 from pfc_thermal.cad.pyvista import render_cad_snapshot
 from pfc_thermal.cad.thermal import CADAssemblySolver
 from pfc_thermal.diiid import fetch_shot_history
-from pfc_thermal.dimes_head import WestSampleGeometry, build_west_cad, prepare_west_shot_load
+from pfc_thermal.dimes_head import (
+    WestSampleGeometry,
+    build_west_cad,
+    plot_west_geometry,
+    prepare_west_shot_load,
+)
 from pfc_thermal.dimes_head.west import require_exposed_west_inserts
 from pfc_thermal.materials import Graphite, Tungsten
 from pfc_thermal.tools import BinnedFlux
@@ -77,6 +82,7 @@ def main():
     # 2. Geometry, Materials & Adaptive Tetrahedral Mesh
     # -----------------------------------------------------------------------
     geo = WestSampleGeometry(head_tilt_deg=HEAD_TILT_DEG)
+    plot_west_geometry(geo, save_path=OUTDIR / "geometry_2d.png")
     require_exposed_west_inserts(geo)
     assembly, mesh, cad_s = load_or_mesh_assembly(
         OUTDIR / "head.step",

@@ -646,3 +646,135 @@ def require_exposed_west_inserts(g):
     for name, outline in (("square", square), ("button", neck)):
         if not np.all(g.above_surrounding_tiles(g.to_world(outline))):
             raise ValueError(f"This uniform-load benchmark requires an entirely exposed {name}")
+
+
+def plot_west_geometry(geometry=None, *, title=None, save_path=None):
+    """Draw a 2-panel 2D engineering inspection figure (plan + tilted x-z cross-section) for WestSampleGeometry."""
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
+    from matplotlib.patches import Circle, Polygon, Rectangle
+
+    g = geometry or WestSampleGeometry()
+    fig = Figure(figsize=(12.6, 5.4), layout="constrained")
+    FigureCanvasAgg(fig)
+    plan, sec = fig.subplots(1, 2)
+
+    # --- Left panel: Top-down plan view (local x-y, mm) ---
+    r_out = g.outer_diameter_mm / 2.0
+    r_ctr = g.center_diameter_mm / 2.0
+    plan.add_patch(Circle((0.0, 0.0), r_out, facecolor="#cfd8e3", edgecolor="#334155", lw=1.5, label="Outer graphite head"))
+    plan.add_patch(Circle((0.0, 0.0), r_ctr, facecolor="#94a3b8", edgecolor="#1e293b", lw=1.3, label="Center graphite head"))
+    sq_x0 = g.sample_x_mm - g.sample_width_mm / 2.0
+    sq_y0 = g.sample_y_mm - g.sample_length_mm / 2.0
+    plan.add_patch(
+        Rectangle(
+            (sq_x0, sq_y0),
+            g.sample_width_mm,
+            g.sample_length_mm,
+            facecolor="#e9c46a",
+            edgecolor="#7c2d12",
+            lw=1.6,
+            label="Square W insert",
+        )
+    )
+    plan.text(
+        g.sample_x_mm,
+        g.sample_y_mm,
+        f"Square W\n{g.sample_width_mm:g}×{g.sample_length_mm:g} mm",
+        ha="center",
+        va="center",
+        fontsize=8.5,
+        fontweight="bold",
+        color="#431407",
+    )
+    if g.feature_diameter_mm:
+        plan.add_patch(
+            Circle(
+                (g.feature_x_mm, g.feature_y_mm),
+                g.button_body_diameter_mm / 2.0,
+                facecolor="none",
+                edgecolor="#0f766e",
+                lw=1.2,
+                ls="--",
+            )
+        )
+        plan.add_patch(
+            Circle(
+                (g.feature_x_mm, g.feature_y_mm),
+                g.feature_diameter_mm / 2.0,
+                facecolor="#2ec4b6",
+                edgecolor="#134e4a",
+                lw=1.5,
+                label="Stepped W button",
+            )
+        )
+        plan.text(
+            g.feature_x_mm,
+            g.feature_y_mm - g.button_body_diameter_mm / 2.0 - 1.6,
+            f"Ø{g.feature_diameter_mm:g}/{g.button_body_diameter_mm:g} mm",
+            ha="center",
+            va="top",
+            fontsize=8.2,
+            color="#134e4a",
+            fontweight="bold",
+        )
+    plan.axhline(0.0, color="#64748b", lw=0.6, ls=":")
+    plan.axvline(0.0, color="#64748b", lw=0.6, ls=":")
+    lim = r_out + 5.0
+    plan.set(
+        xlim=(-lim, lim),
+        ylim=(-lim, lim),
+        aspect="equal",
+        xlabel="Toroidal x [mm]  (-x = +φ)",
+        ylabel="Radial y [mm]  (+y = +R)",
+        title=f"Plan view (Ø{g.outer_diameter_mm:g} / Ø{g.center_diameter_mm:g} mm)",
+    )
+    plan.legend(loc="upper right", fontsize=8.0, framealpha=0.92)
+
+    # --- Right panel: Rigidly tilted x-z cross-section (world mm) ---
+    def _xz_poly(local_xz, **kwargs):
+        pts3 = np.column_stack([local_xz[:, 0], np.zeros(len(local_xz)), local_xz[:, 1]])
+        world = g.to_world(pts3)
+        sec.add_patch(Polygon(world[:, [0, 2]], closed=True, **kwargs))
+
+    d_h = g.holder_depth_mm
+    # Outer graphite ring left & right walls
+    _xz_poly(np.array([[-r_out, -d_h], [-r_ctr, -d_h], [-r_ctr, 0.0], [-r_out, 0.0]]), facecolor="#cfd8e3", edgecolor="#334155", lw=1.3)
+    _xz_poly(np.array([[r_ctr, -d_h], [r_out, -d_h], [r_out, 0.0], [r_ctr, 0.0]]), facecolor="#cfd8e3", edgecolor="#334155", lw=1.3)
+    # Center graphite body
+    _xz_poly(np.array([[-r_ctr, -d_h], [r_ctr, -d_h], [r_ctr, 0.0], [-r_ctr, 0.0]]), facecolor="#94a3b8", edgecolor="#1e293b", lw=1.2)
+
+    # Square W insert + open vacuum cavity behind it
+    sq_l, sq_r = g.sample_x_mm - g.sample_width_mm / 2.0, g.sample_x_mm + g.sample_width_mm / 2.0
+    _xz_poly(np.array([[sq_l, -d_h], [sq_r, -d_h], [sq_r, -g.sample_depth_mm], [sq_l, -g.sample_depth_mm]]), facecolor="#ffffff", edgecolor="#64748b", lw=0.9, hatch="///")
+    _xz_poly(np.array([[sq_l, -g.sample_depth_mm], [sq_r, -g.sample_depth_mm], [sq_r, 0.0], [sq_l, 0.0]]), facecolor="#e9c46a", edgecolor="#7c2d12", lw=1.5)
+
+    # Stepped round W button + open vacuum cavity behind it
+    if g.feature_diameter_mm:
+        bx = g.feature_x_mm
+        rn, rb = g.feature_diameter_mm / 2.0, g.button_body_diameter_mm / 2.0
+        neck, bd = g.button_neck_depth_mm, g.button_depth_mm
+        _xz_poly(np.array([[bx - rb, -d_h], [bx + rb, -d_h], [bx + rb, -bd], [bx - rb, -bd]]), facecolor="#ffffff", edgecolor="#64748b", lw=0.9, hatch="///")
+        step_xz = np.array([
+            [bx - rb, -bd], [bx + rb, -bd], [bx + rb, -neck],
+            [bx + rn, -neck], [bx + rn, 0.0], [bx - rn, 0.0],
+            [bx - rn, -neck], [bx - rb, -neck],
+        ])
+        _xz_poly(step_xz, facecolor="#2ec4b6", edgecolor="#134e4a", lw=1.5)
+
+    sec.axhline(0.0, color="#0f172a", lw=1.2, ls="--", label="Tile floor datum (z = 0)")
+    sec.set(
+        xlim=(-lim, lim),
+        ylim=(-d_h - 3.5, g.floor_lift_mm + 6.0),
+        aspect="equal",
+        xlabel="Toroidal x [mm]",
+        ylabel="Height z [mm]",
+        title=f"Tilted cross-section (head_tilt_deg = {g.head_tilt_deg:g}°, hatched = vacuum cavity)",
+    )
+    sec.grid(alpha=0.25)
+    sec.legend(loc="upper right", fontsize=8.0, framealpha=0.92)
+
+    fig.suptitle(title or "WEST sample head — 2D geometry inspection", fontsize=12.5, fontweight="bold")
+    if save_path is not None:
+        fig.savefig(save_path, dpi=180)
+    return fig

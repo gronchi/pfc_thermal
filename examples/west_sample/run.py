@@ -13,6 +13,7 @@ from pfc_thermal.diiid.head_snapshot import fetch_head_snapshot, save_head_snaps
 from pfc_thermal.dimes_head import (
     SteppedButtonSolver,
     WestSampleGeometry,
+    plot_west_geometry,
     prepare_west_shot_load,
     surface_meshes,
     west_shot_load,
@@ -59,6 +60,7 @@ def main():
     # 2. Geometry, Materials & Mesh
     # -----------------------------------------------------------------------
     geo = WestSampleGeometry(head_tilt_deg=HEAD_TILT_DEG)
+    plot_west_geometry(geo, save_path=OUTDIR / "geometry_2d.png")
     sim = PFCSimulation(
         material=SAMPLE_MATERIAL,
         cross_section="square",
