@@ -56,8 +56,13 @@ class HeadResult:
         return self.temperatures[:, self.solver.is_sample].max(axis=1)
 
     @property
-    def peak_temperature(self) -> float:
+    def sample_peak_temperature(self) -> float:
         return float(np.max(self.sample_peak))
+
+    @property
+    def peak_temperature(self) -> float:
+        """Maximum temperature [K] across all solved regions (sample and holder)."""
+        return float(max(np.max(self.sample_peak), np.max(self.temperatures)))
 
     @property
     def max_energy_residual(self) -> float:

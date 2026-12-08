@@ -229,5 +229,57 @@ def test_audit_fixes_materials_validation_and_convective_shared_fixed_edge(tmp_p
         T_fixed=350.0,
     )
     assert sim.solver.materials[0].name == Tungsten.name
+    # Caller's CADMesh must NOT be mutated by materials= override
+    assert mesh.assembly.parts["tile"].material.name == "Graphite"
     res = sim.run(duration=0.1, dt=0.05, q_perp=2e6, T_initial=350.0)
     assert res.max_energy_residual < 1e-6
+
+
+def test_pfc_simulation_setattr_forwarding_and_v010_pickle_compat():
+    import pickle
+    from pfc_thermal import Graphite
+
+    # 1. Attribute assignment forwards to _delegate and changes run()
+    sim = PFCSimulation(
+        material="tungsten",
+        cross_section="square",
+        width_mm=20.0,
+        length_mm=20.0,
+        thickness_mm=5.0,
+        bevel_type="flat",
+        nx=4,
+        ny=4,
+        nz=3,
+        q_parallel=20e6,
+        alpha_B_deg=3.0,
+    )
+    r_w = sim.run(duration=0.04, dt=0.02, T_initial=300.0)
+    sim.material = Graphite
+    assert sim.material.name == "Graphite"
+    assert sim._delegate.material.name == "Graphite"
+    r_g = sim.run(duration=0.04, dt=0.02, T_initial=300.0)
+    assert r_g.peak_temperature != pytest.approx(r_w.peak_temperature)
+
+    # 2. v0.1.0 flat PFCSimulation state restores cleanly into SampleSimulation delegate
+    v010_state = dict(sim._delegate.__dict__)
+    restored = PFCSimulation.__new__(PFCSimulation)
+    restored.__setstate__(v010_state)
+    assert restored._delegate is not None
+    assert restored.material.name == "Graphite"
+    assert restored.last_result is not None
+    assert "Graphite" in restored.summary()
+
+    # 3. Conflicting geometry + mesh raises ValueError; ignored flat kwargs warn
+    spec1 = SampleSpec(width_mm=20.0, length_mm=20.0, cross_section="square")
+    spec2 = SampleSpec(width_mm=30.0, length_mm=30.0, cross_section="square")
+    mesh1 = spec1.mesh(nx=4, ny=4, nz=3)
+    with pytest.raises(ValueError, match="Conflicting geometry and mesh"):
+        SampleSimulation(geometry=spec2, mesh=mesh1, q_parallel=1e6)
+    with pytest.warns(UserWarning, match="nx/ny/nz are ignored"):
+        SampleSimulation(mesh=mesh1, nx=10, q_parallel=1e6)
+    with pytest.warns(UserWarning, match="Flat boundary kwargs"):
+        SampleSimulation(mesh=mesh1, boundary=BoundaryConditions(), h_contact=100.0, q_parallel=1e6)
+
+    # 4. Private alias _build_west_step_gmsh remains importable from west shim
+    from pfc_thermal.dimes_head.west import _build_west_step_gmsh
+    assert callable(_build_west_step_gmsh)

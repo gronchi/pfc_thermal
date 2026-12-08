@@ -89,9 +89,9 @@ class SampleSimulation:
                  thickness_mm: float = 5.0,
                  toroidal_tilt_deg: float = 5.0,  # [degrees] (default 5° tilt)
                  bevel_type: Literal["uniform", "rooftop", "flat"] = "uniform",
-                 nx: int = 31,
-                 ny: int = 31,
-                 nz: int = 20,
+                 nx: Optional[int] = None,
+                 ny: Optional[int] = None,
+                 nz: Optional[int] = None,
                  # Plasma & Langmuir probe
                  q_parallel: Optional[float] = None,  # [W/m^2]
                  Te_eV: float = 15.0,  # [eV] (illustrative)
@@ -141,11 +141,30 @@ class SampleSimulation:
         if mesh is not None:
             if not isinstance(mesh, StructuredMesh):
                 raise TypeError(f"mesh must be a StructuredMesh, got {type(mesh).__name__}")
+            if geometry is not None and geometry is not mesh and geometry is not mesh.spec:
+                raise ValueError("Conflicting geometry and mesh arguments; pass either mesh or geometry")
+            if any(v is not None for v in (nx, ny, nz)):
+                warnings.warn(
+                    "nx/ny/nz are ignored when a pre-built StructuredMesh is passed via mesh=...",
+                    UserWarning,
+                    stacklevel=2,
+                )
             self.geometry = mesh
         elif isinstance(geometry, StructuredMesh):
+            if any(v is not None for v in (nx, ny, nz)):
+                warnings.warn(
+                    "nx/ny/nz are ignored when a pre-built StructuredMesh/SampleGeometry is passed via geometry=...",
+                    UserWarning,
+                    stacklevel=2,
+                )
             self.geometry = geometry
         elif isinstance(geometry, SampleSpec):
-            self.geometry = StructuredMesh.from_sample(geometry, nx=nx, ny=ny, nz=nz)
+            self.geometry = StructuredMesh.from_sample(
+                geometry,
+                nx=31 if nx is None else nx,
+                ny=31 if ny is None else ny,
+                nz=20 if nz is None else nz,
+            )
         elif geometry is not None:
             raise TypeError(
                 f"SampleSimulation geometry must be SampleSpec, StructuredMesh, or SampleGeometry, got {type(geometry).__name__}"
@@ -159,9 +178,9 @@ class SampleSimulation:
                 thickness_mm=thickness_mm,
                 toroidal_tilt_deg=toroidal_tilt_deg,
                 bevel_type=bevel_type,
-                nx=nx,
-                ny=ny,
-                nz=nz
+                nx=31 if nx is None else nx,
+                ny=31 if ny is None else ny,
+                nz=20 if nz is None else nz,
             )
         self.mesh = self.geometry
         self.spec = self.geometry.spec
@@ -272,6 +291,12 @@ class SampleSimulation:
         if boundary is not None:
             if not isinstance(boundary, BoundaryConditions):
                 raise TypeError(f"boundary must be a BoundaryConditions instance, got {type(boundary).__name__}")
+            if h_contact is not None or h_contact_side != 0.0 or h_contact_bottom != 0.0 or gap_closure or gap_model is not None:
+                warnings.warn(
+                    "Flat boundary kwargs (h_contact, gap_closure, gap_model) are ignored when boundary= is provided",
+                    UserWarning,
+                    stacklevel=2,
+                )
             self.boundary = boundary
         else:
             self.boundary = BoundaryConditions(
@@ -561,10 +586,12 @@ class PFCSimulation:
       delegates to :class:`SampleSimulation`.
     """
 
+    _WRAPPER_ATTRS = frozenset({"_delegate", "solver", "_last_result"})
+
     def __init__(self, *, solver: Optional[Any] = None, materials: Optional[Dict[str, Any]] = None, **kwargs):
-        self._delegate: Optional[SampleSimulation] = None
-        self.solver: Optional[Any] = None
-        self._last_result: Optional[Any] = None
+        object.__setattr__(self, "_delegate", None)
+        object.__setattr__(self, "solver", None)
+        object.__setattr__(self, "_last_result", None)
 
         if solver is not None:
             if not hasattr(solver, "solve") and not hasattr(solver, "run"):
@@ -572,7 +599,7 @@ class PFCSimulation:
             if materials is not None or kwargs:
                 extra = sorted(list(kwargs.keys()) + (["materials"] if materials is not None else []))
                 raise TypeError(f"PFCSimulation(solver=...) does not accept extra configuration kwargs: {extra}")
-            self.solver = solver
+            object.__setattr__(self, "solver", solver)
             return
 
         geometry = kwargs.get("geometry")
@@ -580,16 +607,25 @@ class PFCSimulation:
 
         # Auto-dispatch CADMesh -> CADAssemblySolver
         if mesh is not None and type(mesh).__name__ == "CADMesh":
+            from copy import copy as shallow_copy
             from .cad.thermal import CADAssemblySolver
+            target_mesh = mesh
             if materials is not None:
-                for part_name, mat in materials.items():
+                for part_name in materials:
                     if part_name not in mesh.assembly.parts:
                         raise KeyError(
                             f"Unknown CAD part {part_name!r}; available: {list(mesh.assembly.parts)}"
                         )
-                    mesh.assembly.parts[part_name].assign_material(mat)
+                # Copy mesh/assembly/parts shallowly so caller's CADMesh is never mutated.
+                new_parts = {k: shallow_copy(v) for k, v in mesh.assembly.parts.items()}
+                for part_name, mat in materials.items():
+                    new_parts[part_name].assign_material(mat)
+                new_assembly = shallow_copy(mesh.assembly)
+                new_assembly.parts = new_parts
+                target_mesh = shallow_copy(mesh)
+                target_mesh.assembly = new_assembly
             cad_kwargs = {k: v for k, v in kwargs.items() if k not in ("mesh", "geometry")}
-            self.solver = CADAssemblySolver(mesh, **cad_kwargs)
+            object.__setattr__(self, "solver", CADAssemblySolver(target_mesh, **cad_kwargs))
             return
 
         # Auto-dispatch DiMESHeadGeometry / DiMESMultiButtonGeometry -> DiMESHeadSolver
@@ -598,7 +634,7 @@ class PFCSimulation:
             head_kwargs = {k: v for k, v in kwargs.items() if k != "geometry"}
             if materials is not None:
                 head_kwargs["materials"] = materials
-            self.solver = DiMESHeadSolver(geometry=geometry, **head_kwargs)
+            object.__setattr__(self, "solver", DiMESHeadSolver(geometry=geometry, **head_kwargs))
             return
 
         if materials is not None:
@@ -607,8 +643,33 @@ class PFCSimulation:
                 "for single-material samples pass material=..."
             )
 
-        # Single-material sample (composed SampleSpec/StructuredMesh or flat legacy kwargs)
-        self._delegate = SampleSimulation(**kwargs)
+        # Single-material sample (composed SampleSpec/StructuredMesh or flat kwargs)
+        object.__setattr__(self, "_delegate", SampleSimulation(**kwargs))
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        if name in self._WRAPPER_ATTRS:
+            object.__setattr__(self, name, value)
+            return
+        delegate = self.__dict__.get("_delegate")
+        if delegate is not None:
+            setattr(delegate, name, value)
+            return
+        solver = self.__dict__.get("solver")
+        if solver is not None:
+            setattr(solver, name, value)
+            return
+        object.__setattr__(self, name, value)
+
+    def __setstate__(self, state: Dict[str, Any]) -> None:
+        if "_delegate" not in state and "solver" not in state:
+            # Restore v0.1.0 flat PFCSimulation / DiMESSimulation pickle into SampleSimulation.
+            inner = SampleSimulation.__new__(SampleSimulation)
+            inner.__dict__.update(state)
+            object.__setattr__(self, "_delegate", inner)
+            object.__setattr__(self, "solver", None)
+            object.__setattr__(self, "_last_result", state.get("last_result"))
+        else:
+            self.__dict__.update(state)
 
     @property
     def last_result(self):
@@ -657,5 +718,5 @@ class PFCSimulation:
         raise AttributeError(f"'{type(self).__name__}' object has no attribute '{name}'")
 
 
-# Compatibility with earlier scripts and saved Python objects.
+# Compatibility alias for earlier scripts.
 DiMESSimulation = PFCSimulation
