@@ -225,3 +225,70 @@ def load_or_mesh_assembly(
     mesh = mesh_assembly(assembly, options=options, msh_path=msh_path)
     mesh.write(vtu)
     return assembly, mesh, cad_s
+
+
+def tessellate_assembly_surfaces(assembly, max_size_mm=2.0, threads=1, out_path=None):
+    """Fast 2D surface tessellation tagged with per-triangle ``part_id`` and ``surface_id``.
+
+    Designed for interactive 3D geometry display and click-to-assign boundary
+    conditions prior to full 3D tetrahedral volume meshing. Each triangle maps
+    back to ``assembly.parts[part_names[part_id]].surfaces[surface_id]``.
+    """
+    names = list(assembly.parts)
+    with gmsh_session() as gmsh:
+        gmsh.option.setNumber("General.NumThreads", max(1, int(threads)))
+        _, volumes = import_solids(gmsh, assembly.step_path)
+        owned = {}
+        for tag in volumes:
+            info = fingerprint(gmsh, 3, tag)
+            candidates = [p for p in assembly.parts.values() if matches(info, vars(p))]
+            if len(candidates) != 1:
+                raise ValueError("CAD part mapping is ambiguous")
+            owned[tag] = candidates[0].name
+        if len(set(owned.values())) != len(owned) or set(owned.values()) != set(names):
+            raise ValueError("CAD part mapping is ambiguous")
+
+        face_records = []  # (part_idx, surf_idx, gmsh_face_tag)
+        for volume, name in owned.items():
+            part_idx = names.index(name)
+            part = assembly.parts[name]
+            for _, face in gmsh.model.getBoundary([(3, volume)], oriented=False):
+                info = fingerprint(gmsh, 2, face)
+                matches_idx = [idx for idx, s in enumerate(part.surfaces) if matches(info, vars(s))]
+                if len(matches_idx) != 1:
+                    raise ValueError(f"CAD face changed during fragmentation: {name}")
+                face_records.append((part_idx, matches_idx[0], face))
+
+        gmsh.option.setNumber("Mesh.MeshSizeMin", min(0.3, float(max_size_mm) * 0.25))
+        gmsh.option.setNumber("Mesh.MeshSizeMax", float(max_size_mm))
+        gmsh.option.setNumber("Mesh.MeshSizeFromPoints", 0)
+        gmsh.option.setNumber("Mesh.MeshSizeFromCurvature", 18)
+        gmsh.option.setNumber("Mesh.ElementOrder", 1)
+        gmsh.model.mesh.generate(2)
+
+        tags, xyz, _ = gmsh.model.mesh.getNodes()
+        order = np.argsort(tags)
+        tags = tags[order]
+        points_mm = xyz.reshape(-1, 3)[order]
+
+        tri_blocks, part_blocks, surf_blocks = [], [], []
+        for part_idx, surf_idx, face in face_records:
+            types, _, nodes = gmsh.model.mesh.getElements(2, face)
+            for kind, flat in zip(types, nodes):
+                if kind != 2:
+                    continue
+                tris = np.searchsorted(tags, flat).reshape(-1, 3)
+                tri_blocks.append(tris)
+                part_blocks.append(np.full(len(tris), part_idx, dtype=np.int32))
+                surf_blocks.append(np.full(len(tris), surf_idx, dtype=np.int32))
+
+    result = {
+        "points_mm": points_mm.astype(np.float64),
+        "triangles": np.vstack(tri_blocks).astype(np.int64) if tri_blocks else np.zeros((0, 3), dtype=np.int64),
+        "part_ids": np.concatenate(part_blocks) if part_blocks else np.zeros(0, dtype=np.int32),
+        "surface_ids": np.concatenate(surf_blocks) if surf_blocks else np.zeros(0, dtype=np.int32),
+        "part_names": np.array(names),
+    }
+    if out_path is not None:
+        np.savez_compressed(out_path, **result)
+    return result

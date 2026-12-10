@@ -279,4 +279,4 @@ def build_dimes_head_cad(
     assembly.auto_name_surfaces()
     assembly.metadata = dict(metadata or {"contact_mode": contact_mode, "button_count": len(buttons)})
     assembly.save_manifest()
-    return CADAssembly.from_step(step_path)
+    return assembly
