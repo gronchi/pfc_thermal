@@ -567,6 +567,8 @@ class CADAssemblySolver:
 
         if (incoming_direction is None) == (field_fn is None):
             raise ValueError("Pass exactly one of incoming_direction (Level 1) or field_fn (Level 2)")
+        if not self.heated_geometry:
+            raise ValueError("Assembly contains no 'heated' surfaces for ray-traced flux")
 
         all_centers = np.vstack([c for _, c, _, _, _, _ in self.heated_geometry])
         all_normals = np.vstack([n for _, _, n, _, _, _ in self.heated_geometry])
@@ -604,16 +606,22 @@ class CADAssemblySolver:
             )
             spatial_weight = rt.projection * rt.visible
             if psi_scale_fn is not None and rt.psi_n is not None:
-                spatial_weight = spatial_weight * np.asarray(psi_scale_fn(rt.psi_n), dtype=float)
+                psi_scale = np.asarray(psi_scale_fn(rt.psi_n), dtype=float)
+                psi_scale = np.where(np.isfinite(psi_scale), np.maximum(psi_scale, 0.0), 0.0)
+                spatial_weight = spatial_weight * psi_scale
             if b_ref_T is not None and float(b_ref_T) > 0.0:
-                spatial_weight = spatial_weight * (rt.b_mag_T / float(b_ref_T))
+                b_scale = np.where(np.isfinite(rt.b_mag_T), np.maximum(rt.b_mag_T, 0.0), 0.0) / float(b_ref_T)
+                spatial_weight = spatial_weight * b_scale
 
         # Pre-assemble unit-q_parallel nodal power [W / (W/m^2)] = effective projected area [m^2] per DOF.
         unit_load = np.zeros(self.n_dofs, dtype=float)
         for sl, centers, dof_tris, area, scale in slices:
             w = spatial_weight[sl]
             if radial_scale_fn is not None:
-                w = w * np.asarray(radial_scale_fn(centers[:, 0]), dtype=float)
+                r_scale = np.asarray(radial_scale_fn(centers[:, 0]), dtype=float)
+                if not np.all(np.isfinite(r_scale)) or np.any(r_scale < 0.0):
+                    raise ValueError("radial_scale_fn must return finite nonnegative values")
+                w = w * r_scale
             unit_load += np.bincount(dof_tris.ravel(), np.repeat(scale * area * w / 3.0, 3), minlength=self.n_dofs)
 
         q_fn = q_parallel if callable(q_parallel) else (lambda _t, _q=float(q_parallel): _q)

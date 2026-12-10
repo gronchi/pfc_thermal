@@ -829,7 +829,6 @@ class StudyPanel(QWidget):
 class ResultsPanel(QWidget):
     study_selected = Signal(int)
     snapshot_changed = Signal(int)
-    clip_changed = Signal(str, float, int)
     compare_requested = Signal(list, str)  # (study_indices, part_name)
     delete_study_requested = Signal(int)
     load_study_settings_requested = Signal(int)
@@ -954,9 +953,6 @@ class ResultsPanel(QWidget):
         if 0 <= idx < len(self._snap_times):
             self.time_label.setText(f"t = {self._snap_times[idx]:.3f} s")
         self.snapshot_changed.emit(idx)
-
-    def _emit_clip(self, *_):
-        self.clip_changed.emit(self.clip_axis_combo.currentText(), self.clip_offset_spin.value(), self.time_slider.value())
 
     def _emit_compare(self):
         indices = sorted({idx.row() for idx in self.study_list.selectedIndexes()})

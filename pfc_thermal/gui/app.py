@@ -247,7 +247,6 @@ class MainWindow(QMainWindow):
         self.study_panel.cancel_requested.connect(self._cancel_worker)
         self.results_panel.study_selected.connect(self._on_study_selected)
         self.results_panel.snapshot_changed.connect(self.viewport.show_temperature_snapshot)
-        self.results_panel.clip_changed.connect(self.viewport.set_clip)
         self.results_panel.compare_requested.connect(self._on_compare_studies)
         self.results_panel.delete_study_requested.connect(self._on_delete_study)
         self.results_panel.load_study_settings_requested.connect(self._on_load_study_settings)

@@ -181,7 +181,12 @@ class SurfaceOccluder:
             raise FileNotFoundError(f"Occluder mesh not found: {src}")
         import pyvista as pv
 
-        surf = pv.read(str(src)).extract_surface().triangulate()
+        raw = pv.read(str(src))
+        if isinstance(raw, pv.MultiBlock):
+            raw = raw.combine()
+        surf = raw.extract_surface().triangulate()
+        if surf.n_cells == 0 or not surf.is_all_triangles:
+            raise ValueError(f"Occluder mesh contains no valid surface triangles: {src}")
         verts = np.asarray(surf.points, dtype=np.float64) * float(scale)
         tris = surf.faces.reshape(-1, 4)[:, 1:4].astype(np.int64)
         return cls(verts, tris, backend=backend)

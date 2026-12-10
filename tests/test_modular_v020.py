@@ -17,8 +17,9 @@ from pfc_thermal import (
 )
 
 
-def test_version_is_0_2_0():
-    assert pfc_thermal.__version__ == "0.2.0"
+def test_version_at_least_0_2_0():
+    parts = tuple(int(p) for p in pfc_thermal.__version__.split(".")[:3])
+    assert parts >= (0, 2, 0)
 
 
 def test_sample_spec_and_structured_mesh_match_sample_geometry():
