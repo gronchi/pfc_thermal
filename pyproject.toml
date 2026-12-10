@@ -24,9 +24,11 @@ dependencies = [
 docs = ["sphinx>=7", "sphinx-rtd-theme>=2"]
 openfoam = ["gmsh>=4.12"]
 cad = ["gmsh>=4.12", "meshio>=5.3", "cadquery>=2.8; python_version >= '3.11' and python_version < '3.15'"]
-accelerate = ["pyamg>=5.2"]
+accelerate = ["pyamg>=5.2", "embreex>=2.17"]
+raytrace = ["trimesh>=4.0", "rtree>=1.0"]
 render = ["pyvista>=0.44"]
 render-web = ["pyvista[jupyter]>=0.44", "trame-pyvista", "nest_asyncio2>=1.6"]
+gui = ["PySide6>=6.6", "pyvistaqt>=0.11"]
 dev = [
     "pytest>=7.0"
 ]
@@ -42,6 +44,7 @@ pfc-diiid-fetch-efit = "pfc_thermal.diiid.diagnostics.efit:main"
 pfc-diiid-fetch-profile = "pfc_thermal.diiid.fetch_dimes_profile:main"
 pfc-diiid-analyze-shot = "pfc_thermal.diiid.analyze_shot:main"
 pfc-diiid-run-shot-thermal = "pfc_thermal.diiid.run_shot_thermal:main"
+pfc-gui = "pfc_thermal.gui.app:main"
 
 [tool.setuptools.packages.find]
 include = ["pfc_thermal*"]

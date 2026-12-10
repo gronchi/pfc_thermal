@@ -538,6 +538,94 @@ class CADAssemblySolver:
 
         return nodal_power
 
+    def make_raytraced_flux_callback(
+        self,
+        q_parallel,
+        *,
+        incoming_direction=None,
+        field_fn=None,
+        frame=None,
+        extra_occluder=None,
+        radial_scale_fn=None,
+        psi_scale_fn=None,
+        b_ref_T=None,
+        step_m=0.005,
+        max_length_m=0.5,
+        offset_m=1e-5,
+        backend="auto",
+    ):
+        """Build a 3D BVH ray-traced ``nodal_power(t)`` callback for any CAD assembly.
+
+        - **Level 1 (straight-ray CAD shadowing)**: pass ``incoming_direction`` (3-vector).
+        - **Level 2 (curved 3D tokamak field-line tracing)**: pass ``field_fn(R, Z) -> (BR, Bphi, BZ, psi_N)``
+          (e.g. :class:`EFITFieldAdapter` or :class:`AnalyticTokamakField`) and optional
+          ``frame`` (:class:`TokamakFrame`) and ``extra_occluder`` (surrounding tokamak/divertor tiles).
+        ``q_parallel`` may be a constant [W/m²] or a callable ``q_parallel(time_s) -> W/m²``.
+        Returns ``(nodal_power_callback, raytrace_result)``.
+        """
+        from .raytrace import SurfaceOccluder, TokamakFrame, trace_efit_field_lines
+
+        if (incoming_direction is None) == (field_fn is None):
+            raise ValueError("Pass exactly one of incoming_direction (Level 1) or field_fn (Level 2)")
+
+        all_centers = np.vstack([c for _, c, _, _, _, _ in self.heated_geometry])
+        all_normals = np.vstack([n for _, _, n, _, _, _ in self.heated_geometry])
+        slices = []
+        cursor = 0
+        for _, centers, _, dof_tris, area, scale in self.heated_geometry:
+            nxt = cursor + len(area)
+            slices.append((slice(cursor, nxt), centers, dof_tris, area, scale))
+            cursor = nxt
+
+        if incoming_direction is not None:
+            occluder = SurfaceOccluder.from_cad_mesh(self.mesh, backend=backend)
+            if extra_occluder is not None:
+                occluder = occluder.combine(extra_occluder, backend=backend)
+            rt = occluder.trace_straight(
+                all_centers, all_normals, incoming_direction, offset_m=offset_m, max_distance_m=max(max_length_m, 2.0)
+            )
+            spatial_weight = rt.projection * rt.visible
+        else:
+            tok_frame = frame if frame is not None else TokamakFrame()
+            local_occ = SurfaceOccluder.from_cad_mesh(self.mesh, backend=backend)
+            tok_verts = tok_frame.local_to_tokamak_points(local_occ.vertices_m)
+            tok_occ = SurfaceOccluder(tok_verts, local_occ.triangles, backend=backend)
+            if extra_occluder is not None:
+                tok_occ = tok_occ.combine(extra_occluder, backend=backend)
+            rt = trace_efit_field_lines(
+                tok_occ,
+                all_centers,
+                all_normals,
+                field_fn,
+                frame=tok_frame,
+                step_m=step_m,
+                max_length_m=max_length_m,
+                offset_m=offset_m,
+            )
+            spatial_weight = rt.projection * rt.visible
+            if psi_scale_fn is not None and rt.psi_n is not None:
+                spatial_weight = spatial_weight * np.asarray(psi_scale_fn(rt.psi_n), dtype=float)
+            if b_ref_T is not None and float(b_ref_T) > 0.0:
+                spatial_weight = spatial_weight * (rt.b_mag_T / float(b_ref_T))
+
+        # Pre-assemble unit-q_parallel nodal power [W / (W/m^2)] = effective projected area [m^2] per DOF.
+        unit_load = np.zeros(self.n_dofs, dtype=float)
+        for sl, centers, dof_tris, area, scale in slices:
+            w = spatial_weight[sl]
+            if radial_scale_fn is not None:
+                w = w * np.asarray(radial_scale_fn(centers[:, 0]), dtype=float)
+            unit_load += np.bincount(dof_tris.ravel(), np.repeat(scale * area * w / 3.0, 3), minlength=self.n_dofs)
+
+        q_fn = q_parallel if callable(q_parallel) else (lambda _t, _q=float(q_parallel): _q)
+
+        def nodal_power(time_s):
+            q_val = float(q_fn(time_s))
+            if not np.isfinite(q_val) or q_val < 0.0:
+                raise ValueError("q_parallel must be finite and nonnegative")
+            return unit_load * q_val
+
+        return nodal_power, rt
+
     def _per_part(self, function, *arrays):
         """function(material, *values) on every (part, node) entry, values taken per unknown."""
         out = np.empty(len(self.entry_dof))
@@ -612,7 +700,7 @@ class CADAssemblySolver:
 
     def solve(self, q_perp=0., duration=None, dt=.01, T_initial=300., tolerance_K=1e-7,
               snapshot_interval=None, nodal_power=None, allow_above_melting=False,
-              preconditioner="auto", *, t_total=None):
+              preconditioner="auto", *, t_total=None, progress_callback=None):
         if duration is not None and t_total is not None and not np.isclose(duration, t_total):
             raise ValueError("Pass either duration or t_total, not conflicting values")
         duration = 0.2 if (duration is None and t_total is None) else float(duration if duration is not None else t_total)
@@ -717,6 +805,12 @@ class CADAssemblySolver:
                 part_max[name].append(float(T[dofs].max()))
             if count % every == 0 or count == n:
                 snapshots.append(T.copy()); snapshot_time.append(float(t))
+            if progress_callback is not None:
+                keep_going = progress_callback(
+                    count, n, float(t), {name: float(vals[-1]) for name, vals in part_max.items()}
+                )
+                if keep_going is False:
+                    raise InterruptedError("Thermal solve cancelled by progress_callback")
         incoming, radiated, removed, internal = map(np.asarray, (incoming, radiated, removed, internal))
         return AssemblyResult(time, np.asarray(snapshot_time), np.asarray(snapshots),
             {k: np.asarray(v) for k, v in surface.items()}, {k: np.asarray(v) for k, v in part_max.items()},

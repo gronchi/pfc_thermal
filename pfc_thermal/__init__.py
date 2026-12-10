@@ -90,7 +90,7 @@ from .dimes_head.pyvista import (
     render_head_heat_flux, render_head_temperature,
 )
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 __all__ = [
     "plot_button_section", "button_section_vertices", "interactive_button_section",
     "head_surface_meshes", "head_heat_flux_meshes", "head_temperature_grid",

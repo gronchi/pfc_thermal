@@ -99,6 +99,12 @@ unit normals. Pass the resulting watts per degree of freedom through
 ``solve(nodal_power=...)`` as a function of time. The shot example uses
 ``cad.make_directional_flux_callback`` to assemble this function directly
 from the button layout, probe waveform, time-bin edges and field history.
+For general 3D STEP assemblies or curved tokamak field lines, use
+``cad.make_raytraced_flux_callback(q_parallel, incoming_direction=...)``
+(Level 1 BVH straight-ray shadowing via ``SurfaceOccluder``) or pass
+``field_fn=EFITFieldAdapter(efit, time_ms)`` and ``frame=TokamakFrame(...)``
+(Level 2 vectorized RK4 curved 3D field-line tracing via ``trace_efit_field_lines``).
+The optional desktop GUI launches via ``pfc-gui`` (``pfc_thermal.gui.launch_gui``).
 
 Visualization
 -------------

@@ -229,10 +229,52 @@ $\mathcal R_E=2.6\times10^{-9}$ J. The heated graphite warms the inserts
 through their side contacts, so the button peak rises by 344 K and the square
 comes within 200 K of the tungsten melting point.
 
+\subsection{3D CAD and tokamak field-line ray tracing}
+Beyond the analytic multi-button shadowing in Section~\ref{sec:head},
+\code{pfc\_thermal.cad.raytrace} provides two levels of general 3D optical
+ray tracing for arbitrary STEP assemblies via
+\code{CADAssemblySolver.make\_raytraced\_flux\_callback}:
+\begin{enumerate}
+\item \textbf{Level 1: 3D CAD BVH straight-ray shadowing} (\code{SurfaceOccluder}).
+All boundary triangles of the CAD assembly (optionally merged with external
+surrounding divertor or vessel-wall meshes via \code{SurfaceOccluder.from\_file}
+and \code{combine}) are indexed in a bounding-volume hierarchy using Intel
+Embree (\code{embreex}) when available, falling back automatically to
+\code{trimesh}/\code{rtree} or VTK's \code{vtkOBBTree}. For each heated
+triangle with centroid $\boldsymbol c$ and outward unit normal $\boldsymbol n$,
+an upstream ray is cast from $\boldsymbol c + \varepsilon\boldsymbol n$ along
+$-\widehat{\boldsymbol d}$ to determine visibility $\chi \in \{0,1\}$, giving
+\begin{equation}
+q_\perp = q_\parallel(t)\,s(x)\,\max(0,-\boldsymbol n\cdot\widehat{\boldsymbol d})\,\chi.
+\end{equation}
+\item \textbf{Level 2: Curved 3D tokamak field-line tracing} (\code{trace\_efit\_field\_lines}).
+A local CAD assembly is placed into 3D tokamak Cartesian coordinates
+$(X,Y,Z)$ by \code{TokamakFrame} at anchor $(R_0,\phi_0,Z_0)$. For every
+front-facing heated triangle, the magnetic field line is integrated upstream by
+vectorized fourth-order Runge--Kutta (RK4),
+\begin{equation}
+\frac{d\boldsymbol X}{ds} = \widehat{\boldsymbol b}_{\mathrm{upstream}}(R, Z),
+\end{equation}
+using \code{EFITFieldAdapter} (COCOS-invariant $(B_R,B_\phi,B_Z)$ and
+normalized flux $\psi_N$ from \code{EFITFetcher}) or
+\code{AnalyticTokamakField}. Each RK4 chord segment is tested against the
+3D tokamak occluder until it either strikes an upstream PFC ($\chi=0$,
+recording hit distance) or clears the trace horizon ($\chi=1$). The incident
+flux optionally incorporates flux-surface profile scaling $f(\psi_N)$ and
+magnetic flux expansion $|\boldsymbol B|/B_{\mathrm{ref}}$,
+\begin{equation}
+q_\perp = q_\parallel(t)\,f(\psi_N)\,\frac{|\boldsymbol B|}{B_{\mathrm{ref}}}\,\max(0,-\boldsymbol n\cdot\widehat{\boldsymbol b}_{\mathrm{down}})\,\chi.
+\end{equation}
+\end{enumerate}
+
 \subsection{Limitations}
 \begin{itemize}
-\item The load is a uniform perpendicular flux, optionally time dependent; CAD
-field projection and ray-traced shadowing are not implemented.
+\item For spatially varying or shadowed loads, \code{CADAssemblySolver} supports
+analytic multi-button projection (\code{make\_directional\_flux\_callback}),
+general 3D CAD BVH straight-ray shadowing (\code{SurfaceOccluder}), and curved
+3D tokamak field-line tracing (\code{trace\_efit\_field\_lines}) via
+\code{make\_raytraced\_flux\_callback}; finite Larmor radius (gyro-orbit)
+smoothing is not yet included.
 \item Free rear, cavity and outer-wall faces radiate to a 300 K enclosure;
 cavity view factors are not resolved.
 \item Linear tetrahedra approximate curved faces; lumped measures, not

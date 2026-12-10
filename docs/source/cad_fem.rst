@@ -12,7 +12,7 @@ Install the optional dependencies:
 
 .. code-block:: console
 
-   python -m pip install -e ".[cad,accelerate,render-web]"
+   python -m pip install -e ".[cad,raytrace,accelerate,gui,render-web]"
 
 CAD generation, imprinting, and face laws
 -----------------------------------------
@@ -84,3 +84,47 @@ Example workflow
 
 See ``examples/dimes_7_buttons_cad/run.py`` and
 ``examples/west_sample_cad/run.py`` for complete single-file scripts.
+
+3D CAD & Tokamak Field-Line Ray Tracing
+---------------------------------------
+
+``pfc_thermal.cad.raytrace`` adds two levels of general 3D optical heat-flux
+tracing on arbitrary STEP/STL assemblies via ``CADAssemblySolver.make_raytraced_flux_callback``:
+
+- **Level 1 (3D CAD BVH straight-ray shadowing)**: ``SurfaceOccluder`` casts
+  upstream rays against any 3D CAD surface mesh (and optional external
+  divertor/wall tiles) using Intel Embree (``embreex``) when installed, falling
+  back automatically to ``trimesh`` + ``rtree`` or VTK ``vtkOBBTree``.
+- **Level 2 (Curved 3D tokamak field-line tracing)**: ``trace_efit_field_lines``
+  integrates curved helical magnetic field lines :math:`d\mathbf{X}/ds = \hat{\mathbf{b}}_{\mathrm{upstream}}(R, Z)`
+  in 3D tokamak Cartesian coordinates (``TokamakFrame``) using vectorized RK4
+  with ``EFITFieldAdapter`` or ``AnalyticTokamakField``, returning per-face
+  visibility, pitch projection, :math:`\psi_N`, and :math:`|B|`.
+
+.. code-block:: python
+
+   from pfc_thermal.cad import AnalyticTokamakField, TokamakFrame
+
+   # Level 1: general 3D straight-ray shadowing on any STEP assembly
+   cb_straight, rt1 = solver.make_raytraced_flux_callback(
+       20e6, incoming_direction=[0.0, -0.999, -0.035]
+   )
+
+   # Level 2: curved 3D tokamak field-line tracing with psi_N profile scaling
+   field = AnalyticTokamakField(R0_m=1.6955, B0_T=-2.0, alpha_B_deg=2.0)
+   cb_curved, rt2 = solver.make_raytraced_flux_callback(
+       20e6, field_fn=field, frame=TokamakFrame(R_anchor_m=1.486, Z_anchor_m=-1.249)
+   )
+
+Interactive Desktop Workbench (``pfc-gui``)
+-------------------------------------------
+
+Install the optional ``gui`` extra (``PySide6`` + ``pyvistaqt``) and launch the
+interactive desktop workbench with ``pfc-gui`` (or ``python -m pfc_thermal.gui.app``).
+Gmsh meshing, DIII-D shot fetching, and FEM solves run in a persistent
+background worker subprocess so the 3D PyVista viewport stays responsive with
+zero Windows OpenGL DLL conflicts. Features include STEP import and parametric
+presets, a **Sample Dimensions** drawing tab, tabbed custom material tables,
+left-click 3D face picking with BC color overlays, live grazing-angle heat-flux
+arrows, 3D material/temperature cutaways and ghost sections, project save/load
+(``.pfc.json``), undo/redo, and multi-study comparison.

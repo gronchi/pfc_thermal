@@ -16,15 +16,17 @@ Optional extras can be combined as needed:
 
 | Extra | Packages | Purpose |
 | --- | --- | --- |
-| `accelerate` | `pyamg` | Algebraic multigrid (AMG) preconditioner to speed up large 3D structured and CAD FEM solves |
+| `accelerate` | `pyamg`, `embreex` | Algebraic multigrid (AMG) preconditioner for large 3D solves and Intel Embree acceleration for 3D ray tracing |
 | `cad` | `gmsh`, `meshio`, `cadquery` (Python 3.11–3.14; automatic `gmsh.model.occ` fallback on 3.9–3.10 and 3.15+) | Parametric STEP B-rep geometry and adaptive tetrahedral FEM (`pfc_thermal.cad`) |
+| `raytrace` | `trimesh`, `rtree` | General 3D CAD BVH straight-ray shadowing and curved 3D tokamak field-line tracing (`pfc_thermal.cad.raytrace`) |
+| `gui` | `PySide6`, `pyvistaqt` | Interactive desktop thermal workbench (`pfc-gui`) |
 | `render-web` | `trame-pyvista`, `pyvista[jupyter]` | Interactive 3D HTML export from PyVista scenes |
 | `diiid` | `mdsplus` (or install `mdsthin` separately) | Live DIII-D Langmuir probe and EFIT data access |
 
-For example, to install with CAD support, solver acceleration, and HTML export:
+For example, to install with CAD support, 3D ray tracing, solver acceleration, and the desktop GUI:
 
 ```sh
-python -m pip install -e ".[cad,accelerate,render-web]"
+python -m pip install -e ".[cad,raytrace,accelerate,gui]"
 ```
 
 ## Bare tungsten tile
@@ -68,7 +70,8 @@ result = tile.run(duration=0.2, dt=0.02, surface_flux=q_xy)
 | One stepped button in graphite | Build a `DiMESHeadGeometry` in millimeters (`*_mm`) and pass it to `DiMESHeadSolver`. Use `sample_spacing_mm` for local transverse refinement and `surface_dz_mm` for the lip and ramp. [Single-button example](examples/dimes_1_button/run.py) |
 | Seven-button head | Use `hexagonal_button_layout` and `DiMESMultiButtonGeometry` for the finite-volume mesh. Supply a projected load in W/m² per solver face through `solve(face_flux=...)`. [Shot 187181 example](examples/dimes_7_buttons/run.py) |
 | Tilted rectangular + button head | Define the layout with `TiltedInsertHeadGeometry` in millimeters. The example uses `Solver3D(rear_bc="vacuum")` for the square and the axisymmetric `SteppedButtonSolver` for the round insert. [WEST example](examples/west_sample/run.py) |
-| Coupled CAD assembly | Generate the STEP geometry with `build_tilted_head_cad` or `build_dimes_head_cad`, mesh with `MeshOptions` in millimeters, and solve with `CADAssemblySolver`. Use `q_perp` for uniform normal flux or `nodal_power(t)` for watts per thermal degree of freedom. [WEST CAD](examples/west_sample_cad/run.py) · [Seven-button CAD](examples/dimes_7_buttons_cad/run.py) |
+| Coupled CAD assembly | Generate the STEP geometry with `build_tilted_head_cad` or `build_dimes_head_cad`, mesh with `MeshOptions` in millimeters, and solve with `CADAssemblySolver`. Use `q_perp` for uniform normal flux, `make_directional_flux_callback` for analytic multi-button shadowing, or `make_raytraced_flux_callback` for general 3D CAD BVH shadowing and curved 3D EFIT field-line tracing. [WEST CAD](examples/west_sample_cad/run.py) · [Seven-button CAD](examples/dimes_7_buttons_cad/run.py) |
+| Interactive Desktop GUI | Launch the interactive `PySide6` + `pyvistaqt` desktop workbench with `pfc-gui` (or `python -m pfc_thermal.gui.app`): import `.step` files or parametric presets, edit built-in/custom $k(T), c_p(T), \rho(T), \varepsilon(T)$ materials, click faces in 3D to assign boundary conditions, preview angled heat-flux arrows, run non-blocking solves with live progress, and inspect 3D material/temperature sections and multi-study comparisons. |
 
 The shot examples use `pfc_thermal.diiid.fetch_shot_history` for probe and magnetic-field histories and `pfc_thermal.tools.reconstruct_eich_profile` for a radial load shape. For live data, configure the MDSplus connection as described in the [shot-data guide](docs/source/shot_data.rst).
 
